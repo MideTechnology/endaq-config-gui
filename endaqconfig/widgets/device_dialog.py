@@ -31,7 +31,7 @@ from endaq.device.mqtt.discovery import MDNSFinder, MDNSInfo
 from endaq.device.mqtt.mqtt_interface import MQTTCommandInterface, MQTTConnector
 
 from endaqconfig.common import isLocked, isOnline, isSleeping, isRecording, setWaking
-from endaqconfig.config_dialog import configureRecorder
+from endaqconfig.config_dialog import ConfigDialog, openConfigDialog
 from endaqconfig.widgets import battery_icons
 from endaqconfig.widgets import icons
 from endaqconfig.widgets.broker_dialog import BrokerDialog
@@ -244,7 +244,6 @@ class DeviceSelectionDialog(sc.SizedFrame, listmix.ColumnSorterMixin):
         self.connectFailTimer = wx.Timer(self)  # Failsafe to re-enable broker selection if connect thread fails
 
         self.updatingDisplay = threading.Event()  # Set while updating, so other calls skip.
-        self.configuring = threading.Event()  # Set while the configuration dialog is open.
         self.menuOpen = threading.Event()  # Set while context menu open, preventing list updates.
 
         self.recorders: List[Recorder] = []  # The currently-displayed recorders.
@@ -255,7 +254,7 @@ class DeviceSelectionDialog(sc.SizedFrame, listmix.ColumnSorterMixin):
         self.checkedRecorders: set[Recorder] = set()  # Checked items/recorders (to keep checks after list updates)
 
         self.threads: Dict[Recorder, DeviceCommandThread] = WeakKeyDictionary()
-        self.windows: Dict[Recorder, wx.Window] = WeakKeyDictionary()  # Open config windows
+        self.windows: Dict[Recorder, ConfigDialog] = WeakKeyDictionary()  # Open config windows
 
         if self.https or self.remote:
             self.finder = MDNSFinder(keepalive=1200)
@@ -826,7 +825,7 @@ class DeviceSelectionDialog(sc.SizedFrame, listmix.ColumnSorterMixin):
 
         locked, mine = isLocked(dev)
         anothers = locked and not mine
-        enabled = (enabled and isOnline(dev) and not anothers)
+        enabled = (enabled and isOnline(dev) and not anothers and not self.isBusy(dev))
         sleeping = isSleeping(dev)
 
         # enable or disable the row
@@ -860,6 +859,28 @@ class DeviceSelectionDialog(sc.SizedFrame, listmix.ColumnSorterMixin):
             self.list.SetItemTextColour(index, color)
             self.list.SetItemFont(index, font)
             self.itemDataMap[index][i] = val or ''
+
+
+    def refreshRow(self, dev: Recorder):
+        """ Update one device's row (if it is in the list), e.g., after its
+            'busy' state changes. Safe to call for devices not in the list.
+        """
+        if not self or dev not in self.indicesByRecorder:
+            return
+        try:
+            self.updateRow(dev)
+            self.updateHeaderCheck()
+        except IndexError:
+            # Possible error in row population, or race condition
+            logger.debug(f'IndexError refreshing row for device {dev}')
+
+
+    def isBusy(self, dev: Recorder) -> bool:
+        """ Is the device in use, i.e., has an open configuration window or
+            a running command thread? Busy devices are shown disabled and
+            are not polled for status.
+        """
+        return dev in self.windows or dev in self.threads
 
 
     def updateList(self, skip: bool = True):
@@ -955,35 +976,59 @@ class DeviceSelectionDialog(sc.SizedFrame, listmix.ColumnSorterMixin):
 
 
     def configureDevice(self, recorder: Recorder):
-        """ Open the (modal) configuration dialog for a device. The device
-            selection dialog remains open, but is disabled while the
-            configuration dialog is shown.
+        """ Open a (nonmodal) configuration dialog for a device. If the
+            device already has a configuration dialog open, it is raised.
+            The device's status is not polled while its dialog is open.
         """
-        if self.configuring.is_set() or not self.canConfigure(recorder):
+        dlg = self.windows.get(recorder)
+        if dlg:
+            dlg.Raise()
+            return
+
+        if not self.canConfigure(recorder):
             return
 
         try:
-            self.configuring.set()
-            self.pauseUpdater()
             self.SetCursor(wx.Cursor(wx.CURSOR_WAIT))
-            result = configureRecorder(recorder,
-                                       parent=self,
-                                       showAdvanced=self.showAdvanced,
-                                       debug=self.DEBUG)
-            self.SetCursor(wx.Cursor(wx.CURSOR_DEFAULT))
-            if result:
-                # Configuration was applied (`result` is `None` if cancelled).
-                # Discard the instance; discovery will create a new one.
-                self.forgetDevice(recorder)
-                msg = result[-1]
-                if msg:
-                    showPostConfigMessage(self, msg)
+            dlg = openConfigDialog(recorder,
+                                   parent=self,
+                                   onClose=self._onConfigClosed,
+                                   showAdvanced=self.showAdvanced,
+                                   debug=self.DEBUG)
+            if dlg:
+                self.windows[recorder] = dlg
+                self.refreshRow(recorder)
         finally:
-            self.configuring.clear()
             if self:
                 self.SetCursor(wx.Cursor(wx.CURSOR_DEFAULT))
-                self.startUpdater()
-                wx.CallAfter(self.OnUpdateTimerTick)
+
+
+    def _onConfigClosed(self, dlg: ConfigDialog, result: Optional[tuple]):
+        """ Callback for a configuration dialog closing.
+
+            :param dlg: The closed `ConfigDialog`.
+            :param result: The configuration results (see
+                `configureRecorder()`), or `None` if cancelled.
+        """
+        recorder = dlg.device
+        if self.windows.get(recorder) is dlg:
+            self.windows.pop(recorder, None)
+
+        if self._shutDown or not self:
+            return
+
+        self.refreshRow(recorder)
+
+        if result:
+            # Configuration was applied (`result` is `None` if cancelled).
+            # Discard the instance; discovery will create a new one.
+            self.forgetDevice(recorder)
+            msg = result[-1]
+            if msg:
+                showPostConfigMessage(self, msg)
+
+        # Guard against this dialog being closed before the call happens
+        wx.CallAfter(lambda: self and not self._shutDown and self.OnUpdateTimerTick())
 
 
     def forgetDevice(self, recorder: Recorder):
@@ -1130,6 +1175,7 @@ class DeviceSelectionDialog(sc.SizedFrame, listmix.ColumnSorterMixin):
                                              failureCallback=threadFailure)
                 threads.append(thread)
                 self.threads[dev] = thread
+                self.refreshRow(dev)
 
             if group and len(threads) > 1:
                 watcher = ThreadWatcher(self, threads, what, timeout=timeout,
@@ -1634,6 +1680,7 @@ class DeviceSelectionDialog(sc.SizedFrame, listmix.ColumnSorterMixin):
         try:
             if self.threads.get(thread.device, None) == thread:
                 self.threads.pop(thread.device)
+                self.refreshRow(thread.device)
         except (KeyError, TypeError, ValueError):
             pass
 
@@ -1734,11 +1781,33 @@ class DeviceSelectionDialog(sc.SizedFrame, listmix.ColumnSorterMixin):
                 self.connector.disconnect()
 
 
-    def OnClose(self, _evt):
-        """ Handle the window being closed.
+    def OnClose(self, evt: wx.CloseEvent):
+        """ Handle the window being closed. Open configuration dialogs are
+            closed first; if the user declines to discard changes in
+            one, closing is vetoed (if possible).
         """
+        for dlg in list(self.windows.values()):
+            if not dlg:
+                continue
+            if not dlg.closeForParent() and evt.CanVeto():
+                evt.Veto()
+                dlg.Raise()
+                return
+
+        self._closeConfigWindows()
         self.shutDown()
         self.Destroy()
+
+
+    def _closeConfigWindows(self):
+        """ Unconditionally close any remaining configuration dialogs
+            (discarding changes).
+        """
+        for dlg in list(self.windows.values()):
+            if dlg:
+                dlg.configData = None
+                dlg._finishNonmodal()
+        self.windows.clear()
 
 
     def OnDestroy(self, evt):
@@ -1746,6 +1815,7 @@ class DeviceSelectionDialog(sc.SizedFrame, listmix.ColumnSorterMixin):
             parent window destroys it without it being closed first.
         """
         if evt.GetEventObject() is self:
+            self._closeConfigWindows()
             self.shutDown()
         evt.Skip()
 

@@ -156,6 +156,20 @@ class DeviceScanThread(threading.Thread):
         return not self.is_alive() or self.stop.is_set() or self.parent.isDead()
 
 
+    def isBusy(self, dev: Recorder) -> bool:
+        """ Is the device in use by the parent dialog (i.e., has an open
+            configuration window or a running command thread)? Busy
+            devices are not polled for status.
+        """
+        try:
+            isBusy = getattr(self.parent, 'isBusy', None)
+            return bool(isBusy and isBusy(dev))
+        except RuntimeError:
+            # Dict changed during check (from the GUI thread); err on the
+            # side of caution and skip it this time around.
+            return True
+
+
     def scan(self):
         """ Collect found devices.
         """
@@ -217,6 +231,9 @@ class DeviceScanThread(threading.Thread):
             # logger.debug('Starting updateDeviceStatus threads')
             for dev in self.devices.copy():
                 if not dev.hasCommandInterface:
+                    continue
+                if self.isBusy(dev):
+                    # Device has a config window open or a command running
                     continue
                 # if dev.command.status[0] == 0:  # device has reported status
                 #     continue
