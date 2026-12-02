@@ -12,8 +12,9 @@ from functools import partial
 import logging
 import os.path
 import threading
-from time import sleep, time
+from time import time
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
+from weakref import WeakKeyDictionary
 
 import wx
 import wx.lib.sized_controls as sc
@@ -42,10 +43,13 @@ from endaqconfig.widgets.events import (
     EVT_RECORD, EVT_STREAM, EVT_CONFIG, EVT_LOCK_DEVICE, EVT_BLINK,
     EVT_BROKER_SELECTED, EVT_MQTT_CONNECTING, EVT_MQTT_CONNECTED,
     EVT_MQTT_DISCONNECTED, EVT_MQTT_ERROR, EVT_RESET, EVT_SHUTDOWN,
-    EvtMQTTError)
-from endaqconfig.widgets.threads import (DeviceScanThread, DeviceCommandThread, BrokerConnectThread)
+    EvtMQTTError, EVT_THREAD_COMPLETE, EVT_THREADS_COMPLETE)
+from endaqconfig.widgets.threads import (DeviceScanThread, DeviceCommandThread,
+                                         BrokerConnectThread, ThreadWatcher,
+                                         makeThreadErrorMessage)
 from endaqconfig.widgets.shared import DeviceToolTip, promptDeviceReboot, promptDeviceShutdown, ask
 import endaq.device.command_interfaces
+
 logger = logging.getLogger(__name__)
 
 import endaq.device
@@ -207,7 +211,7 @@ class DeviceSelectionDialog(sc.SizedFrame, listmix.ColumnSorterMixin):
                                       self.connector.connectCallback,
                                       self.connector.disconnectCallback)
         else:
-            self._iniialCallbacks = None, None, None
+            self._initialCallbacks = None, None, None
 
         self.defaultBroker: str = _kwargs.get('broker', DEFAULT_BROKER)
         icon = _kwargs.get('icon', None)
@@ -250,6 +254,9 @@ class DeviceSelectionDialog(sc.SizedFrame, listmix.ColumnSorterMixin):
         self.indicesByRecorder: Dict[Recorder, int] = {}  # List index keyed by `Recorder`
         self.checkedRecorders: set[Recorder] = set()  # Checked items/recorders (to keep checks after list updates)
 
+        self.threads: Dict[Recorder, DeviceCommandThread] = WeakKeyDictionary()
+        self.windows: Dict[Recorder, wx.Window] = WeakKeyDictionary()  # Open config windows
+
         if self.https or self.remote:
             self.finder = MDNSFinder(keepalive=1200)
             self.finder.start()
@@ -272,7 +279,6 @@ class DeviceSelectionDialog(sc.SizedFrame, listmix.ColumnSorterMixin):
 
         # Selected device info
         self.infoText = wx.StaticText(pane, -1, " \n \n \n")
-        # noinspection PyUnresolvedReferences
         self.infoText.SetSizerProps(expand=True)
         self.infoText.Show(self.showWarnings)
 
@@ -303,6 +309,8 @@ class DeviceSelectionDialog(sc.SizedFrame, listmix.ColumnSorterMixin):
         self.Bind(EVT_LOCK_DEVICE, self.OnLockDevice)
         self.Bind(EVT_RESET, self.OnRebootDevice)
         self.Bind(EVT_SHUTDOWN, self.OnShutdownDevice)
+        self.Bind(EVT_THREAD_COMPLETE, self.OnThreadComplete)
+        self.Bind(EVT_THREADS_COMPLETE, self.OnThreadsComplete)
 
         self.Bind(wx.EVT_TIMER, self.OnUpdateTimerTick, id=self.updateTimer.GetId())
         self.Bind(wx.EVT_TIMER, self.OnConnectFailTimer, id=self.connectFailTimer.GetId())
@@ -369,7 +377,7 @@ class DeviceSelectionDialog(sc.SizedFrame, listmix.ColumnSorterMixin):
         streamIcons = ListControlButtons.ICONS[3]
 
         buttonpane = sc.SizedPanel(pane, -1)
-        buttonpane.SetSizerType("horizontal")
+        buttonpane.SetSizerType("grid", {'rows': 2, 'cols': 3, 'growable_col': (2, 1)})
         buttonpane.SetSizerProps(expand=True)
 
         def _add(label, icons, tooltip, handler):
@@ -392,15 +400,22 @@ class DeviceSelectionDialog(sc.SizedFrame, listmix.ColumnSorterMixin):
                                    "Send the start command to all checked devices, "
                                    "saving output to the specified directory",
                                    self.OnStreamSelected)
-        self.multiStopBtn = _add('Stop Checked', stopIcons,
-                                   "Send the stop command to all checked devices",
-                                   self.OnStopSelected)
 
         self.savePathField = FBB.DirBrowseButton(buttonpane,
                                                  labelText="Save to:",
                                                  initialValue=defaultPath,
                                                  changeCallback=self.OnSavePathPicked)
         self.savePathField.SetSizerProps(valign='center', expand=True, proportion=1)
+
+        self.multiStopBtn = _add('Stop Checked', stopIcons,
+                                   "Send the stop command to all checked devices",
+                                   self.OnStopSelected)
+
+        self.syncCheck = wx.CheckBox(buttonpane, -1, 'Sync on Stop')
+        self.syncCheck.SetToolTip("When stopping multiple streaming devices, "
+                                  "attempt to synchronize recording times.")
+        self.syncCheck.SetSizerProps(valign='center', expand=True, proportion=1)
+        self.syncCheck.SetValue(self.prefs.get('syncOnStop', False))
 
 
     # TODO: REMOVE NEXT LINE LATER (linter doesn't like monkeypatched sizer methods, clutters everything up)
@@ -441,6 +456,7 @@ class DeviceSelectionDialog(sc.SizedFrame, listmix.ColumnSorterMixin):
         if self.showSave:
             if filename := self.savePathField.GetValue():
                 self.prefs['savePath'] = filename
+            self.prefs['syncOnStop'] = self.syncCheck.GetValue()
 
 
     # TODO: REMOVE NEXT LINE LATER (linter doesn't like monkeypatched sizer methods, clutters everything up)
@@ -766,6 +782,9 @@ class DeviceSelectionDialog(sc.SizedFrame, listmix.ColumnSorterMixin):
                     self.list.SetColumnWidth(i, w)
                 self.listWidth += self.list.GetColumnWidth(i)
 
+            # FUTURE: This fudge factor may differ by platform
+            self.listWidth += 8
+
             # if self.batteryCol is not None:
             #     self.list.SetColumnWidth(self.batteryCol, self.minWidths[self.batteryCol])
 
@@ -890,6 +909,7 @@ class DeviceSelectionDialog(sc.SizedFrame, listmix.ColumnSorterMixin):
         self.multiStreamBtn.Enable(checked)
         self.multiStartBtn.Enable(checked)
         self.multiStopBtn.Enable(checked)
+        self.syncCheck.Enable(checked)
         self.updateHeaderCheck()
 
 
@@ -1053,9 +1073,12 @@ class DeviceSelectionDialog(sc.SizedFrame, listmix.ColumnSorterMixin):
     def startThreads(self,
                      what: str,
                      devlist: list[tuple[Recorder, Callable, tuple, dict]],
-                     timeout: float = 10.0,
                      dialog: bool = True,
-                     ignore: Optional[type] = None) -> tuple[list, list, list]:
+                     group: bool = True,
+                     timeout: float = 10.0,
+                     ignore: Optional[type] = None,
+                     successCallback: Optional[Callable] = None,
+                     failureCallback: Optional[Callable] = None):
         """ Run commands on multiple devices, each in its own thread.
 
             :param what: Description of the command being run. For display
@@ -1063,70 +1086,58 @@ class DeviceSelectionDialog(sc.SizedFrame, listmix.ColumnSorterMixin):
             :param devlist: A list of tuples containing the device, the
                 function to execute, a tuple of positional arguments for
                 the function, and a dictionary of keyword arguments.
-            :param timeout: How long to wait for all threads to complete.
             :param dialog: If `True`, show a modal error dialog if
                 any devices failed.
+            :param group: If `True`, run the threads together in a
+                `ThreadWatcher`.
+            :param timeout: How long to wait for all threads to complete if
+                executing as a group. It should typically be longer than the
+                timeout for each individual command.
             :param ignore: A class of exception to exclude from the list of
                 failures.
-            :return: Three lists: successful executions, failures, and
-                ones that failed to complete before the timeout.
+            :param successCallback: A callback function executed upon successes.
+                It must take one or more `DeviceCommandThread` instances.
+            :param failureCallback: A callback function executed upon failures.
+                It must take one or more `DeviceCommandThread` instances.
         """
         self.SetCursor(wx.Cursor(wx.CURSOR_WAIT))
         self.enableButtons(False)
 
-        successes = []
-        failures = []
-        timeouts = []
-
         try:
             self.updateTimer.Stop()
+
+            # Individual threads get 'dialog' and/or callback functions callback
+            # function only if singular and not part of a group. Otherwise,
+            # the ThreadWatcher will handle them)
+            group = group and len(devlist) > 1
+            threadDialog = dialog and not group
+            threadSuccess = successCallback if not group else None
+            threadFailure = failureCallback if not group else None
+
             threads = []
             for dev, cmd, args, kwargs in devlist:
-                if 'callback' in kwargs and kwargs['callback'] is None:
+                if kwargs.get('callback', None) is None:
                     kwargs.pop('callback', None)
-                else:
-                    kwargs.setdefault('callback', self.isDead)
+                kwargs.setdefault('callback', self.isDead)
 
                 # HACK: Increase total timeout if any devices are sleeping
                 if timeout and isSleeping(dev):
                     timeout = 122
 
-                threads.append(DeviceCommandThread(dev, cmd, *args, **kwargs))
+                thread = DeviceCommandThread(self, dev, cmd, args=args, kwargs=kwargs,
+                                             dialog=threadDialog, what=what, ignore=ignore,
+                                             successCallback=threadSuccess,
+                                             failureCallback=threadFailure)
+                threads.append(thread)
+                self.threads[dev] = thread
 
-            if timeout:
-                deadline = time() + timeout
-                while any(t.is_alive() for t in threads):
-                    if time() > deadline:
-                        break
-                    if self.isDead():
-                        break
-                    sleep(0.05)
-
-            names = []
-
-            for t in threads:
-                if t.failed.is_set():
-                    if ignore and isinstance(t.failure, ignore):
-                        continue
-                    logger.error(f'{t.command.__name__} failed on {t.device}: {t.failure!r}')
-                    failures.append(t)
-                    names.append(f"{t.device.productName} SN:{t.device.serial} (error)")
-                elif t.is_alive():
-                    logger.error(f'{t.command.__name__} did not complete on {t.device} within {timeout} seconds')
-                    timeouts.append(t)
-                    names.append(f"{t.device.productName} SN:{t.device.serial} (timed out)")
-                else:
-                    successes.append(t)
-
-            if dialog and (failures or (timeouts and timeout)) and not self.isDead():
-                if names:
-                    names = '\u2022 ' + ('\n\u2022 '.join(sorted(names)))
-                    msg = (f"Could not {what} on all devices\n\n"
-                           "The action was unsuccessful on these recorders:\n\n"
-                           f"{names}")
-
-                    wx.MessageBox(msg, "Device Error", parent=self,
-                                  style=wx.OK | wx.ICON_ERROR)
+            if group and len(threads) > 1:
+                watcher = ThreadWatcher(self, threads, what, timeout=timeout,
+                                        dialog=dialog, ignore=ignore,
+                                        successCallback=successCallback,
+                                        failureCallback=failureCallback)
+                watcher.start()
+                logger.debug(f'Started {watcher}')
 
         finally:
             if not self.isDead():
@@ -1135,8 +1146,6 @@ class DeviceSelectionDialog(sc.SizedFrame, listmix.ColumnSorterMixin):
 
                 if self.autoUpdate:
                     self.updateTimer.Start(self.autoUpdate)
-
-        return successes, failures, timeouts
 
 
     def getChecked(self) -> List[Recorder]:
@@ -1160,6 +1169,8 @@ class DeviceSelectionDialog(sc.SizedFrame, listmix.ColumnSorterMixin):
 
 
     def stopRecording(self, *devices):
+        """ Stop one or more recording/streaming devices.
+        """
         recorders = []
         for dev in devices:
             if not isRecording(dev):
@@ -1536,6 +1547,8 @@ class DeviceSelectionDialog(sc.SizedFrame, listmix.ColumnSorterMixin):
 
 
     def OnListRightClick(self, evt):
+        """ Handle a right click on a list item and show its context menu.
+        """
         if not self.recordersByIndex or not self.tooltipFrame:
             evt.Skip()
             return
@@ -1570,7 +1583,8 @@ class DeviceSelectionDialog(sc.SizedFrame, listmix.ColumnSorterMixin):
 
 
     def OnExitWindow(self, evt):
-        """ Handle the mouse leaving the window. """
+        """ Handle the mouse leaving the window.
+        """
         if self.tooltipFrame:
             self.tooltipFrame.timer.Stop()
             self.tooltipFrame.Hide()
@@ -1607,6 +1621,89 @@ class DeviceSelectionDialog(sc.SizedFrame, listmix.ColumnSorterMixin):
         evt.Skip()
 
 
+    def OnThreadComplete(self, evt):
+        """ Handle a single thread completion event, posted by a `DeviceCommandThread`.
+        """
+        # The DeviceCommandThread passes itself to the handler
+        thread: DeviceCommandThread = evt.thread
+
+        # XXX: Show reduced console spam, remove later
+        if 'updateDeviceStatus' not in repr(thread):
+            logger.debug(f'EVT_THREAD_COMPLETE posted from {thread!r}')
+
+        try:
+            if self.threads.get(thread.device, None) == thread:
+                self.threads.pop(thread.device)
+        except (KeyError, TypeError, ValueError):
+            pass
+
+        if thread.completed.is_set():
+            if thread.successCallback:
+                thread.successCallback(thread.device)
+            return
+
+        msg = makeThreadErrorMessage(thread)  # Also writes errors to log
+
+        if thread.ignore and isinstance(thread.failure, thread.ignore):
+            return
+
+        if thread.failed.is_set() and thread.failureCallback:
+            thread.failureCallback(thread.device)
+
+        if thread.dialog:
+            wx.MessageBox(f'An error occurred while {thread.what} on {msg}.',
+                          "Device Error", parent=self,
+                          style=wx.OK | wx.ICON_ERROR)
+
+
+    def OnThreadsComplete(self, evt):
+        """ Handle a multiple thread completion event, posted by a `ThreadWatcher`.
+            In the event of a timeout, some of its threads may still be alive.
+        """
+        # The ThreadWatcher passes itself to the handler
+        watcher: ThreadWatcher = evt.watcher
+        logger.debug(f'EVT_THREADS_COMPLETE posted from {watcher!r}')
+
+        if not watcher.dialog:
+            # No notification
+            return
+
+        ignore: Exception = watcher.ignore
+        failures: List[str] = []
+        failedDevs: List[Recorder] = []
+        successfulDevs: List[Recorder] = []
+
+        for t in watcher.threads:
+            if t.completed.is_set():
+                successfulDevs.append(t.device)
+                continue
+            elif t.failed.is_set():
+                if ignore and isinstance(t.failure, ignore):
+                    continue
+                else:
+                    failedDevs.append(t.device)
+
+            failures.append((t.device.serial, f"\u2022 {makeThreadErrorMessage(t)}"))
+
+        if self.isDead():
+            return
+
+        if successfulDevs and watcher.successCallback:
+            watcher.successCallback(*successfulDevs)
+        if failedDevs and watcher.failureCallback:
+            watcher.failureCallback(*failedDevs)
+
+        if failures:
+            failures.sort(key=lambda x: x[0])
+            display = '\n'.join(x[1] for x in failures)
+            msg = (f"{watcher.what.capitalize()} did not complete on all devices\n\n"
+                   "The action was unsuccessful on these recorders:\n\n"
+                   f"{display}")
+
+            wx.MessageBox(msg, "Device Error", parent=self,
+                          style=wx.OK | wx.ICON_ERROR)
+
+
     def shutDown(self):
         """ Shut down threads, timers, and any broker connection this
             window made. Safe to call more than once.
@@ -1630,7 +1727,7 @@ class DeviceSelectionDialog(sc.SizedFrame, listmix.ColumnSorterMixin):
             # Remove or restore callbacks
             (self.connector.updateCallback,
              self.connector.connectCallback,
-             self.connector.disconnectCallback) = self._iniialCallbacks
+             self.connector.disconnectCallback) = self._initialCallbacks
             # Disconnect if the connection wasn't pre-existing (i.e., the
             # same as the one provided as the `connector` kwarg)
             if self.connector != self._initialConnector:
@@ -1727,10 +1824,14 @@ class DeviceSelectionDialog(sc.SizedFrame, listmix.ColumnSorterMixin):
 
         if clear:
             logger.debug(f'Clearing lock on device {device.serial}')
-            DeviceCommandThread(device, device.command.clearLockID, current=current)
+            DeviceCommandThread(self, device, device.command.clearLockID,
+                                kwargs={'current': current},
+                                what='releasing the lock')
         else:
             logger.debug(f'Setting lock on device {device.serial}')
-            DeviceCommandThread(device, device.command.setLockID, current=current)
+            DeviceCommandThread(self, device, device.command.setLockID,
+                                kwargs={'current': current},
+                                what='settomg the lock')
 
         wx.CallAfter(self.updateList)
 
@@ -1742,7 +1843,7 @@ class DeviceSelectionDialog(sc.SizedFrame, listmix.ColumnSorterMixin):
         setWaking(device)
 
         logger.debug(f'Sending Blink to {device}')
-        DeviceCommandThread(device, device.command.blink)
+        DeviceCommandThread(self, device, device.command.blink)
 
 
     def OnConfigButton(self, evt):
@@ -1818,7 +1919,7 @@ class DeviceSelectionDialog(sc.SizedFrame, listmix.ColumnSorterMixin):
             self.startThreads('start recording', devs)
 
         self._multiWarning("Start Checked", "recording on command",
-                           devs, checked, "cantStart")
+                           devs, checked, "ask.cantStart")
 
 
     def OnStreamSelected(self, _evt):
@@ -1830,8 +1931,10 @@ class DeviceSelectionDialog(sc.SizedFrame, listmix.ColumnSorterMixin):
         if canStream:
             self.startStreaming(*canStream)
 
+        # NB: The "ask" prefix on the pref name is for enDAQ Lab compatibility
+        # (it uses it to identify what to reset when clearing hidden dialogs)
         self._multiWarning("Stream from Checked", "streaming data",
-                           canStream, checked, "cantStream")
+                           canStream, checked, "ask.cantStream")
 
 
     def OnStopSelected(self, _evt):

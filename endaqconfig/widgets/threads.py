@@ -27,7 +27,8 @@ from endaqconfig.common import isOnline, isSleeping
 from endaqconfig.widgets.events import (EvtMQTTConnecting, EvtMQTTConnected,
                                         EvtMQTTDisconnected, EvtMQTTError,
                                         EvtBrokerSelected, EvtConfigWiFiConnectionCheck,
-                                        EvtClosingTemp, EvtConfigWiFiScan)
+                                        EvtClosingTemp, EvtConfigWiFiScan,
+                                        EvtThreadComplete, EvtThreadsComplete)
 
 # from .debug_lock import DebugRLock
 
@@ -229,8 +230,10 @@ class DeviceScanThread(threading.Thread):
                     continue
 
                 if dev not in self.updateThreads:
-                    currentThreads[dev] = DeviceCommandThread(dev, updateDeviceStatus,
-                                                              dev, callback=self.stopped)
+                    currentThreads[dev] = DeviceCommandThread(self.parent,
+                                                              dev, updateDeviceStatus,
+                                                              args=(dev,),
+                                                              kwargs={'callback': self.stopped})
 
             self.updateThreads = currentThreads
 
@@ -287,34 +290,53 @@ class DeviceCommandThread(threading.Thread):
     """
 
     def __init__(self,
+                 parent: Optional[wx.Window],
                  device: Recorder,
                  command: Callable,
-                 *args,
-                 **kwargs):
+                 args=None,
+                 kwargs=None,
+                 what: Optional[str] = None,
+                 dialog: bool = False,
+                 ignore: Optional[type] = None,
+                 successCallback: Optional[Callable] = None,
+                 failureCallback: Optional[Callable] = None):
         """ A slightly safer-than-normal thread for asynchronously calling
             simple `Recorder` methods. Note that threads start immediately
             upon instantiation!
 
+            :param parent: The parent window/dialog from which the thread was
+                started.
             :param device: The device running the command.
             :param command: The function/method to call.
-
-            Other arguments/keyword arguments are used when calling `command`
-            (like `functools.partial`).
+            :param args: A tuple/list of positional arguments for the command.
+            :param kwargs: A dict of keyword arguments for the command.
+            :param what: A human-readable description of the command.
+            :param dialog: `True` if the parent should show a dialog if
+                the command failed.
+            :param ignore: An exception type that the `OnThreadComplete`
+                event handler should ignore instead of showing a dialog.
+            :param successCallback: A callback function executed upon success.
+                It must take one or more `DeviceCommandThread` instances.
+            :param failureCallback: A callback function executed upon failure.
+                It must take one or more `DeviceCommandThread` instances.
         """
+        self.parent = parent
         self.device = device
         self.command = command
-        self.args: Tuple[Any] = args
-        self.kwargs: Dict[str, Any] = kwargs
+        self.args: Tuple[Any] = args or tuple()
+        self.kwargs: Dict[str, Any] = kwargs or dict()
+        self.dialog = dialog
+        self.ignore = ignore
+        self.what = what if what is not None else f"executing '{command.__name__}'"
+        self.successCallback = successCallback
+        self.failureCallback = failureCallback
 
         self.completed = threading.Event()  # Set upon successful completion
         self.result: Any = None  # The result of the function (if any)
         self.failed = threading.Event()  # Set if command raises an exception
         self.failure: Optional[Exception] = None  # Exception raised by the command (if any)
 
-        super().__init__(
-                # name=f'{type(self).__name__}_{device.serial} ({command.__name__})',
-                daemon=True
-        )
+        super().__init__(daemon=True)
         self.name = self.name.replace('Thread',
                                       f'{type(self).__name__}_{device.serial} ({command.__name__})')
         self.start()
@@ -327,10 +349,13 @@ class DeviceCommandThread(threading.Thread):
             # logger.debug(f'{self.name}: {self.device} '
             #              f'{self.command.__name__} succeeded')
         except Exception as err:
-            self.failed.set()
             self.failure = err
+            self.failed.set()
             logger.error(f'{self.name}: {self.device} '
                          f'{self.command.__name__} failed: {err!r}')
+
+        if self.parent:
+            wx.PostEvent(self.parent, EvtThreadComplete(thread=self))
 
 
 # ===========================================================================
@@ -730,3 +755,89 @@ class WiFiScanThread(threading.Thread):
         except RuntimeError:
             # Dialog probably closed during scan, which is okay.
             pass
+
+
+# ===============================================================================
+#
+# ===============================================================================
+
+class ThreadWatcher(threading.Thread):
+    """
+    A thread that calls a function after all given threads stop.
+    """
+
+    def __init__(self,
+                 parent: "DeviceSelectionDialog",
+                 threads: List[DeviceCommandThread],
+                 what: str = 'executing a command',
+                 timeout: float = 10.0,
+                 dialog: bool = True,
+                 ignore: Optional[type] = None,
+                 successCallback: Optional[Callable] = None,
+                 failureCallback: Optional[Callable] = None):
+        """
+        :param parent: The parent `DeviceSelectionDialog`.
+        :param threads: A list of `threading.Thread` objects (e.g. created in
+            `DeviceSelectionDialog.startThreads()`)
+        :param successCallback: A callback function executed upon successes.
+            It must take one or more `DeviceCommandThread` instances.
+        :param failureCallback: A callback function executed upon failures.
+            It must take one or more `DeviceCommandThread` instances.
+        """
+        self.parent = parent
+        self.threads = threads
+        self.what = what
+        self.timeout = timeout
+        self.dialog = dialog
+        self.ignore = ignore
+        self.successCallback = successCallback
+        self.failureCallback = failureCallback
+
+        super().__init__(daemon=True)
+        self.name = self.name.replace('Thread', 'ThreadWatcher')
+
+
+    def __str__(self):
+        living = sum(1 for t in self.threads if t.is_alive())
+        return f'{self.name} {self.what!r} ({living}/{len(self.threads)} live threads)'
+
+
+    def __repr__(self):
+        return f'<{type(self).__name__}({self})>'
+
+
+    def run(self):
+        deadline = time() + self.timeout
+        while time() < deadline:
+            if self.parent.isDead():
+                return
+
+            if not any(t.is_alive() for t in self.threads):
+                break
+
+            sleep(0.25)
+
+        if self.parent:
+            wx.PostEvent(self.parent, EvtThreadsComplete(watcher=self))
+
+
+def makeThreadErrorMessage(t: DeviceCommandThread) -> str:
+    """ Format an error message for a failed device command. Also writes
+        a message to the log.
+    """
+    device = t.device
+    commandName = t.command.__name__
+
+    if t.is_alive() or isinstance(t.failure, TimeoutError):
+        logger.error(f'{commandName} timed out on {device}')
+        cause = "(timed out)"
+
+    elif t.failed.is_set():
+        logger.error(f'{commandName} failed on {device}: {t.failure!r}')
+        cause = "(error)"
+
+    else:
+        logger.error(f"{device} in unknown state after {commandName} (shouldn't happen!)")
+        cause = '(unknown)'
+
+    return f"{t.device.productName} SN:{t.device.serial} {cause}"

@@ -466,10 +466,12 @@ def parseIP(val: str,
         hostMatch = re.match(r"^(?!.*\.\.)([A-Za-z0-9.-]+)(?::(\d{1,5}))?$", val)
         ipv6 = isIPV6(val)
         if ipMatch is None or hostMatch is None:
-            if not ipv6: raise ValueError
+            if not ipv6:
+                raise ValueError
 
         if not ipv6:
             ip, port = (ipMatch or hostMatch).groups()
+            scope_id = None
         else:
             port = val.split(':')[-1]
             addr = ipaddress.IPv6Interface(val.strip(port).strip(':'))
@@ -523,6 +525,7 @@ def isIPV6(val: str) -> bool:
         return True
     except ValueError:
         return False
+
 
 #===============================================================================
 #
@@ -623,8 +626,8 @@ def promptDeviceReboot(device: Recorder,
     device.command.status = ts, DeviceStatusCode.RESET_PENDING, msg
 
     logger.debug(f'Sending reboot to {device}')
-    thread = DeviceCommandThread(device, device.command.reset,
-                                 timeout=timeout, callback=callback)
+    thread = DeviceCommandThread(parent, device, device.command.reset,
+                                 kwargs={'timeout': timeout, 'callback': callback})
 
     # This will need revising if we use different hardware
     if isGateway(device) and 'Serial' in type(device.command).__name__:
@@ -667,8 +670,8 @@ def promptDeviceShutdown(device: Recorder,
     device.command.status = ts, DeviceStatusCode.SHUTDOWN, msg
 
     logger.debug(f'Sending shutdown to {device}')
-    thread = DeviceCommandThread(device, device.command.shutdown,
-                                 timeout=timeout, callback=callback)
+    thread = DeviceCommandThread(parent, device, device.command.shutdown,
+                                 kwargs={'timeout': timeout, 'callback': callback})
     return thread
 
 
