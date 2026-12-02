@@ -255,6 +255,7 @@ class DeviceSelectionDialog(sc.SizedFrame, listmix.ColumnSorterMixin):
         self.checkedRecorders: set[Recorder] = set()  # Checked items/recorders (to keep checks after list updates)
 
         self.threads: Dict[Recorder, DeviceCommandThread] = WeakKeyDictionary()
+        self.windows: Dict[Recorder, wx.Window] = WeakKeyDictionary()  # Open config windows
 
         if self.https or self.remote:
             self.finder = MDNSFinder(keepalive=1200)
@@ -278,7 +279,6 @@ class DeviceSelectionDialog(sc.SizedFrame, listmix.ColumnSorterMixin):
 
         # Selected device info
         self.infoText = wx.StaticText(pane, -1, " \n \n \n")
-        # noinspection PyUnresolvedReferences
         self.infoText.SetSizerProps(expand=True)
         self.infoText.Show(self.showWarnings)
 
@@ -781,6 +781,9 @@ class DeviceSelectionDialog(sc.SizedFrame, listmix.ColumnSorterMixin):
                 if self.list.GetColumnWidth(i) < w:
                     self.list.SetColumnWidth(i, w)
                 self.listWidth += self.list.GetColumnWidth(i)
+
+            # FUTURE: This fudge factor may differ by platform
+            self.listWidth += 8
 
             # if self.batteryCol is not None:
             #     self.list.SetColumnWidth(self.batteryCol, self.minWidths[self.batteryCol])
@@ -1623,7 +1626,10 @@ class DeviceSelectionDialog(sc.SizedFrame, listmix.ColumnSorterMixin):
         """
         # The DeviceCommandThread passes itself to the handler
         thread: DeviceCommandThread = evt.thread
-        logger.debug(f'EVT_THREADS_COMPLETE posted from {thread!r}')
+
+        # XXX: Show reduced console spam, remove later
+        if 'updateDeviceStatus' not in repr(thread):
+            logger.debug(f'EVT_THREAD_COMPLETE posted from {thread!r}')
 
         try:
             if self.threads.get(thread.device, None) == thread:

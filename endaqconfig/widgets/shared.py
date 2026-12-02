@@ -466,10 +466,12 @@ def parseIP(val: str,
         hostMatch = re.match(r"^(?!.*\.\.)([A-Za-z0-9.-]+)(?::(\d{1,5}))?$", val)
         ipv6 = isIPV6(val)
         if ipMatch is None or hostMatch is None:
-            if not ipv6: raise ValueError
+            if not ipv6:
+                raise ValueError
 
         if not ipv6:
             ip, port = (ipMatch or hostMatch).groups()
+            scope_id = None
         else:
             port = val.split(':')[-1]
             addr = ipaddress.IPv6Interface(val.strip(port).strip(':'))
@@ -523,6 +525,7 @@ def isIPV6(val: str) -> bool:
         return True
     except ValueError:
         return False
+
 
 #===============================================================================
 #
