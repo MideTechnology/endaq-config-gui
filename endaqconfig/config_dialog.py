@@ -27,14 +27,17 @@ Basic theory of operation:
 import errno
 import logging
 import os
-from typing import Any, Dict, Optional, Union
+import weakref
+from typing import Any, Callable, Dict, Optional, Union
 
 import wx
 import wx.lib.sized_controls as SC
 
 from ebmlite import loadSchema
 import endaq.device
-from endaq.device import Recorder, configio, ConfigError, CommunicationError
+from endaq.device import (Recorder, configio, ConfigError, CommunicationError,
+                          CommandError, UnsupportedFeature)
+from endaq.device.response_codes import DeviceStatusCode
 from endaq.device.mqtt.mqtt_interface import MQTTCommandInterface
 import endaq.device.mqtt.discovery
 
@@ -99,6 +102,9 @@ class ConfigDialog(SC.SizedDialog):
             :param wifi: If `False`, hide configuration options relevant to
                 Wi-Fi. Default is `True` (show Wi-Fi widgets, if present
                 in the `CONFIG.UI`).
+            :param onClose: A function called when a nonmodal dialog closes,
+                taking the dialog and the result (the same as returned by
+                `configureRecorder()`, `None` if cancelled) as arguments.
             :keyword prefs: A dict-like object of retained settings.
                 Items with keys that duplicate the keyword arguments listed
                 above will be used as defaults.
@@ -108,6 +114,8 @@ class ConfigDialog(SC.SizedDialog):
         self.showWifi: bool = kwargs.pop('wifi', True)
         self.DEBUG: bool = kwargs.pop('debug', __DEBUG__)
         icon = kwargs.pop('icon', None)
+        self.onClose: Optional[Callable] = kwargs.pop('onClose', None)
+        self._finished = False  # Set when a nonmodal dialog has closed
 
         self.prefs = kwargs.pop('prefs', {})
         _kwargs = dict(self.prefs)
@@ -220,7 +228,7 @@ class ConfigDialog(SC.SizedDialog):
         self.importBtn.SetToolTip(importTT)
 
         SC.SizedPanel(buttonpane, -1).SetSizerProps(proportion=1)  # Spacer
-        wx.Button(buttonpane, wx.ID_OK)
+        wx.Button(buttonpane, wx.ID_OK, "Save")
         wx.Button(buttonpane, wx.ID_CANCEL)
         buttonpane.SetSizerProps(halign='right')
 
@@ -228,7 +236,7 @@ class ConfigDialog(SC.SizedDialog):
         self.setClockCheck.Enable(hasattr(self.device, 'setTime'))
 
         self.SetAffirmativeId(wx.ID_OK)
-        # self.Bind(wx.EVT_BUTTON, self.OnOK, id=wx.ID_OK)
+        self.Bind(wx.EVT_BUTTON, self.OnOK, id=wx.ID_OK)
         self.Bind(wx.EVT_BUTTON, self.OnCancel, id=wx.ID_CANCEL)
 
         # Restore the following if/when import and export are fixed.
@@ -435,16 +443,25 @@ class ConfigDialog(SC.SizedDialog):
                           style=wx.OK | wx.OK_DEFAULT | wx.ICON_WARNING)
 
 
-    def _saveTabs(self):
+    def _saveTabs(self) -> bool:
         """ Call each tab's `save()` method, if necessary.
+
+            :return: `False` if any tab's `save()` failed (i.e., returned
+                `False`), else `True`. Saving stops at the first failure of
+                a non-Wi-Fi tab.
         """
+        success = True
         for tab in self.tabs:
             if not isinstance(tab, wifi_tab.WiFiSelectionTab):
                 if tab.save() is False:
-                    return
+                    logger.debug(f'Saving tab {tab.label!r} failed')
+                    return False
             elif (self.applyWifiChangesCheck is not None and
                   self.applyWifiChangesCheck.GetValue()):
-                tab.save()
+                if tab.save() is False:
+                    logger.debug('Applying Wi-Fi changes failed')
+                    success = False
+        return success
 
 
     # ===========================================================================
@@ -506,7 +523,49 @@ class ConfigDialog(SC.SizedDialog):
         """ Handle dialog OK, saving changes.
         """
         self.updatePrefs()
-        evt.Skip()
+        if self.IsModal():
+            evt.Skip()
+            return
+
+        # Nonmodal: apply the changes, then close.
+        try:
+            self.shutdown()
+        except (PermissionError, CommunicationError) as err:
+            _handleConfigError(err, self)
+        self._finishNonmodal()
+
+
+    def getResult(self) -> Optional[tuple]:
+        """ Get the results of the configuration: `None` if cancelled, else
+            the same tuple as returned by `configureRecorder()`.
+        """
+        if self.configData is None:
+            return None
+        msg = self.postConfigMessage or getattr(self.device, "POST_CONFIG_MSG", None)
+        return (self.configData, self.setClockCheck.GetValue(), self.useUtc,
+                self.device, msg)
+
+
+    def _finishNonmodal(self):
+        """ Clean up after a nonmodal dialog is finished (OK or cancelled):
+            release the device, call the `onClose` callback, and destroy
+            the dialog. Only runs once.
+        """
+        if self._finished:
+            return
+        self._finished = True
+
+        result = self.getResult()
+        try:
+            _releaseRecorder(self.device)
+        except Exception as err:
+            logger.warning(f'Error releasing {self.device}: {err!r}')
+
+        try:
+            if self.onClose:
+                self.onClose(self, result)
+        finally:
+            self.Destroy()
 
 
     def shutdown(self, parent: Optional[wx.Window] = None) -> bool:
@@ -520,11 +579,6 @@ class ConfigDialog(SC.SizedDialog):
             if hasattr(t, 'shutdown'):
                 t.shutdown()
 
-        if 0x18ff7f in self.device.config.items:
-            wifiWasEnabled = bool(self.device.config.items[0x18ff7f].value)
-        else:
-            wifiWasEnabled = False
-
         try:
             wx.SetCursor(wx.Cursor(wx.CURSOR_WAIT))
 
@@ -533,28 +587,27 @@ class ConfigDialog(SC.SizedDialog):
                 # evt.Skip()
                 return
 
+            # Check before saving, since saving updates the config data
+            changed = self.configChanged()
+
             self.saveConfigData()
 
             # Handle other exceptions here if need be.
 
-            self._saveTabs()
+            tabsSaved = self._saveTabs()
+
+            # Failing to set the clock doesn't count as a failure to apply
+            # the configuration (it reports its own errors).
             self._setClock()
 
-            if (self.device.hasWifi
-                    and self.configData.get(0x18ff7f) != wifiWasEnabled
-                    and not isGateway(self.device)):
-                q = wx.MessageBox("Reset recording device?\n\n"
-                                  "Enabling or disabling Wi-Fi requires the "
-                                  "recording device to reset in order to take effect.\n"
-                                  "Reset recorder now?",
-                                  "Configure Device",
-                                  parent=parent,
-                                  style=(wx.YES_NO | wx.YES_DEFAULT
-                                         | wx.ICON_QUESTION))
-                if q == wx.YES:
-                    # FUTURE: This may need a callback to prevent the GUI from
-                    # getting flagged 'not responding.'
-                    self.device.command.reset(wait=False)
+            # Reset the device so the changes take effect. Only reached if
+            # the config data was saved without error.
+            if not tabsSaved:
+                logger.debug(f'Not all changes were applied; not resetting {self.device}')
+            elif changed:
+                self._resetDevice(parent)
+            else:
+                logger.debug(f'No configuration changes; not resetting {self.device}')
 
         except (IOError, WindowsError) as err:
             if self.DEBUG and not isCompiled():
@@ -603,6 +656,56 @@ class ConfigDialog(SC.SizedDialog):
         # evt.Skip()
 
 
+    def _resetDevice(self, parent: Optional[wx.Window] = None):
+        """ Reset the device after its configuration has been applied. A
+            failure is reported, but doesn't affect the saved configuration.
+        """
+        if isGateway(self.device):
+            # Resetting a gateway would disconnect the devices that use it
+            logger.debug(f'{self.device} is a gateway; not resetting')
+            return
+
+        if not getattr(self.device, 'hasCommandInterface', False):
+            logger.debug(f'{self.device} has no command interface; not resetting')
+            return
+
+        try:
+            logger.debug(f'Resetting {self.device} after configuration')
+            # FUTURE: This may need a callback to prevent the GUI from
+            # getting flagged 'not responding.'
+            self.device.command.reset(wait=False)
+        except (NotImplementedError, UnsupportedFeature) as err:
+            # Older firmware/interfaces without reset support
+            logger.debug(f'{self.device} does not support reset: {err!r}')
+        except CommandError as err:
+            if err.errno in (DeviceStatusCode.ERR_UNKNOWN_COMMAND,
+                             DeviceStatusCode.ERR_INVALID_COMMAND):
+                # Older firmware doesn't recognize the command
+                logger.debug(f'{self.device} does not support reset: {err!r}')
+            else:
+                self._showResetError(err, parent)
+        except Exception as err:
+            self._showResetError(err, parent)
+
+
+    def _showResetError(self, err: Exception, parent: Optional[wx.Window] = None):
+        """ Report a failure to reset the device after configuration. In
+            debug mode (when not compiled), the error is re-raised instead.
+
+            :param err: The exception raised when attempting the reset.
+            :param parent: The parent window for the error message. Defaults
+                to the dialog itself.
+        """
+        if self.DEBUG and not isCompiled():
+            raise err
+        logger.warning(f'Failed to reset {self.device} after configuration: {err!r}')
+        showError("The configuration was saved, but the device could not be reset.\n\n"
+                  "Some changes may not take effect until the device is restarted.",
+                  "Configure Device",
+                  parent=parent or self, err=err,
+                  style=wx.OK | wx.ICON_WARNING)
+
+
     def OnCancel(self, evt: wx.Event):
         """ Handle dialog cancel, prompting the user to discard any changes.
         """
@@ -610,23 +713,142 @@ class ConfigDialog(SC.SizedDialog):
             evt.Skip()
             return
 
+        if not self.confirmDiscard():
+            return
+
+        if self.IsModal():
+            evt.Skip()
+        else:
+            self._finishNonmodal()
+
+
+    def confirmDiscard(self) -> bool:
+        """ Prompt the user to discard changes (if any were made). If
+            changes are to be discarded, the dialog's `configData` is
+            set to `None` (indicating it was cancelled).
+
+            :return: `True` if there were no changes, or the user chose to
+                discard them; `False` if the user declined.
+        """
         if self.configChanged():
             q = showError("Discard changes?\n\n"
                           'Some configuration changes may not have been applied.',
                           "Configure Device",
                           parent=self,
                           style=(wx.YES_NO | wx.NO_DEFAULT | wx.ICON_INFORMATION))
-            if q == wx.NO:
-                return
+            if q != wx.YES:
+                return False
 
         # If cancelled, the returned configuration data is `None`
         self.configData = None
-        evt.Skip()
+        return True
+
+
+    def closeForParent(self) -> bool:
+        """ Close a nonmodal dialog when its parent is closing, prompting
+            the user to discard any changes.
+
+            :return: `True` if the dialog closed, `False` if the user
+                chose to keep it open.
+        """
+        if self._finished:
+            return True
+        self.Raise()
+        if not self.confirmDiscard():
+            return False
+        self._finishNonmodal()
+        return True
 
 
 # ===============================================================================
 #
 # ===============================================================================
+
+# Devices whose lock ID was set by `_prepareRecorder()` (and should be cleared
+# by `_releaseRecorder()`). Devices locked prior to configuration aren't included.
+_LOCKED_FOR_CONFIG: 'weakref.WeakSet[Recorder]' = weakref.WeakSet()
+
+
+def _prepareRecorder(path: Union[str, endaq.device.Recorder],
+                     parent: Optional[wx.Window] = None) -> Optional[Recorder]:
+    """ Get a recorder and prepare it for configuration (e.g., set the
+        lock ID on a remote device). Shows an error if the device cannot
+        be configured.
+
+        :param path: The `Recorder` instance of the device to configure,
+            or the path to the data recorder.
+        :param parent: The parent window for error messages, or `None`.
+        :return: The prepared `Recorder`, or `None` if it can't be
+            configured. A returned device should be released with
+            `_releaseRecorder()` when configuration is complete.
+    """
+    if isinstance(path, endaq.device.Recorder):
+        dev = path
+        path = dev.path
+    else:
+        dev = endaq.device.getRecorder(path)
+
+    if not dev:
+        msg = "Path '{}' does not appear to be a recorder".format(path)
+
+        showError(msg, "Configuration Error",
+                  parent=parent,
+                  style=wx.OK | wx.OK_DEFAULT | wx.ICON_ERROR)
+        return None
+
+    if isinstance(dev.command, MQTTCommandInterface):
+        alreadyLocked, _ = dev.command.isLocked()
+        logger.debug("Setting LockID")
+        dev.command.setLockID()
+        if alreadyLocked:
+            logger.debug(f"{dev} had a LockID before configuring; it will not be cleared")
+        else:
+            _LOCKED_FOR_CONFIG.add(dev)
+
+    try:
+        hasConfigUI = bool(dev.config.getConfigUI())
+    except Exception:
+        _releaseRecorder(dev)
+        raise
+
+    if not hasConfigUI:
+        _releaseRecorder(dev)
+        showError("Could not configure recorder\n\n"
+                  "Valid configuration UI data could not be retrieved for the device.",
+                  "Configuration Error",
+                  parent=parent)
+        return None
+
+    return dev
+
+
+def _releaseRecorder(dev: Recorder):
+    """ Release a device prepared by `_prepareRecorder()` (e.g., clear the
+        lock ID on a remote device). A lock ID that was set before the
+        device was prepared is left in place.
+    """
+    if dev in _LOCKED_FOR_CONFIG:
+        _LOCKED_FOR_CONFIG.discard(dev)
+        # TODO: Need to catch clearLockID() errors (e.g., timeout)!
+        logger.debug("Clearing LockID")
+        dev.command.clearLockID()
+
+
+def _handleConfigError(err: Exception, parent: Optional[wx.Window] = None):
+    """ Show an error message for a `PermissionError` or
+        `CommunicationError` raised while configuring a device.
+    """
+    if isinstance(err, PermissionError):
+        showError("Another process appears to have control of the device.\n\n"
+                  "Close other application that could be using the recorder and try again.",
+                  "Configuration Error",
+                  parent=parent)
+    else:
+        showError("An error occurred communicating with the device.\n\n"
+                  "If any configuration changes were made, they may not have been applied.",
+                  "Configuration Error",
+                  err=err, parent=parent)
+
 
 def configureRecorder(path: Union[str, endaq.device.Recorder],
                       setTime: bool = True,
@@ -636,7 +858,7 @@ def configureRecorder(path: Union[str, endaq.device.Recorder],
                       showAdvanced: bool = False,
                       icon: Optional[wx.Icon] = None,
                       debug: bool = __DEBUG__) -> Union[tuple, None]:
-    """ Create the configuration dialog for a recording device.
+    """ Create the (modal) configuration dialog for a recording device.
 
         :param path: The `Recorder` instance of the device to configure,
             or the path to the data recorder (e.g. a mount point under
@@ -661,71 +883,100 @@ def configureRecorder(path: Union[str, endaq.device.Recorder],
                 * The configured device itself
                 * The post-configuration message (could be `None`)
     """
-    if isinstance(path, endaq.device.Recorder):
-        dev = path
-        path = dev.path
-    else:
-        dev = endaq.device.getRecorder(path)
-
-    if not dev:
-        msg = "Path '{}' does not appear to be a recorder".format(path)
-
-        showError(msg, "Configuration Error",
-                  parent=parent,
-                  style=wx.OK | wx.OK_DEFAULT | wx.ICON_ERROR)
+    try:
+        dev = _prepareRecorder(path, parent)
+    except (PermissionError, CommunicationError) as err:
+        _handleConfigError(err, parent)
         return None
 
-    isWifi = isinstance(dev.command, MQTTCommandInterface)
+    if dev is None:
+        return None
 
     try:
-        if isWifi:
-            logger.debug("Setting LockID")
-            dev.command.setLockID()
-
-        if not dev.config.getConfigUI():
-            showError("Could not configure recorder\n\n"
-                      "Valid configuration UI data could not be retrieved for the device.",
-                      "Configuration Error",
-                      parent=parent)
-            return None
-
-        showWifi = not isWifi
-
         with ConfigDialog(parent, device=dev, setTime=setTime,
                           useUtc=useUtc, saveOnOk=saveOnOk,
                           showAdvanced=showAdvanced,
-                          wifi=showWifi,
+                          wifi=not isinstance(dev.command, MQTTCommandInterface),
                           icon=icon, debug=debug) as dlg:
             q = dlg.ShowModal()
             if q == wx.ID_OK:
                 dlg.shutdown()
 
-            result = dlg.configData
-            setTime = dlg.setClockCheck.GetValue()
-            useUtc = dlg.useUtc
-            msg = dlg.postConfigMessage or getattr(dev, "POST_CONFIG_MSG", None)
+            return dlg.getResult()
 
-    except PermissionError:
-        showError("Another process appears to have control of the device.\n\n"
-                  "Close other application that could be using the recorder and try again.",
-                  "Configuration Error",
-                  parent=parent)
-        return None
-
-    except CommunicationError as err:
-        showError("An error occurred communicating with the device.\n\n"
-                  "If any configuration changes were made, they may not have been applied.",
-                  "Configuration Error",
-                  err=err, parent=parent)
+    except (PermissionError, CommunicationError) as err:
+        _handleConfigError(err, parent)
         return None
 
     finally:
-        if isWifi:
-            # TODO: Need to catch clearLockID() errors (e.g., timeout)!
-            logger.debug("Clearing LockID")
-            dev.command.clearLockID()
+        _releaseRecorder(dev)
 
-    if result is None:
+
+def openConfigDialog(recorder: Recorder,
+                     parent: Optional[wx.Window],
+                     onClose: Optional[Callable[[ConfigDialog, Optional[tuple]], None]] = None,
+                     setTime: bool = True,
+                     useUtc: bool = True,
+                     saveOnOk: bool = True,
+                     showAdvanced: bool = False,
+                     icon: Optional[wx.Icon] = None,
+                     debug: bool = __DEBUG__) -> Optional[ConfigDialog]:
+    """ Create and show a nonmodal configuration dialog for a recording
+        device. Arguments are the same as `configureRecorder()`, plus:
+
+        :param onClose: A function called when the dialog closes, taking
+            the dialog and its result (the same as returned by
+            `configureRecorder()`; `None` if cancelled) as arguments.
+        :return: The new `ConfigDialog`, or `None` if the device could
+            not be configured.
+
+        Note: `parent` is used for positioning and error messages, but the
+        dialog itself is created without a parent (an owned window always
+        stays in front of its owner). The caller is responsible for closing
+        the dialog when `parent` closes.
+    """
+    try:
+        dev = _prepareRecorder(recorder, parent)
+    except (PermissionError, CommunicationError) as err:
+        _handleConfigError(err, parent)
         return None
 
-    return result, setTime, useUtc, dev, msg
+    if dev is None:
+        return None
+
+    try:
+        dlg = ConfigDialog(None, device=dev, setTime=setTime,
+                           useUtc=useUtc, saveOnOk=saveOnOk,
+                           showAdvanced=showAdvanced,
+                           wifi=not isinstance(dev.command, MQTTCommandInterface),
+                           icon=icon, debug=debug, onClose=onClose,
+                           style=(wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER
+                                  | wx.DIALOG_NO_PARENT))
+    except (PermissionError, CommunicationError) as err:
+        _releaseRecorder(dev)
+        _handleConfigError(err, parent)
+        return None
+    except Exception:
+        _releaseRecorder(dev)
+        raise
+
+    # Without a parent, `CentreOnParent()` won't work; center it manually.
+    if parent:
+        rect = parent.GetScreenRect()
+        w, h = dlg.GetSize()
+        x = rect.x + (rect.width - w) // 2
+        y = rect.y + (rect.height - h) // 2
+
+        # Keep it on the same display as the parent
+        displayNum = wx.Display.GetFromWindow(parent)
+        if displayNum != wx.NOT_FOUND:
+            area = wx.Display(displayNum).GetClientArea()
+            x = max(area.x, min(x, area.x + area.width - w))
+            y = max(area.y, min(y, area.y + area.height - h))
+
+        dlg.SetPosition((x, y))
+    else:
+        dlg.CentreOnScreen()
+
+    dlg.Show()
+    return dlg

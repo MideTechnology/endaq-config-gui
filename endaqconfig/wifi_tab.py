@@ -1213,8 +1213,9 @@ class WiFiSelectionTab(Tab):
 
         # logger.debug(f'Setting STA mode: {data}')
         if not data:
+            # Nothing to save; not a failure (`False` means setting failed)
             logger.debug('saveStationMode(): no AP data!')
-            return False
+            return None
 
         return self.setWifi({'AP': data})
 
