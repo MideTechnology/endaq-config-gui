@@ -1596,6 +1596,7 @@ class DeviceSelectionDialog(sc.SizedFrame, listmix.ColumnSorterMixin):
         """ Handle a right click on a list item and show its context menu.
         """
         if not self.recordersByIndex or not self.tooltipFrame:
+            logger.debug(f'🛈 OnListRightClick: no recorders or no tooltipFrame, ignoring')
             evt.Skip()
             return
 
@@ -1616,6 +1617,7 @@ class DeviceSelectionDialog(sc.SizedFrame, listmix.ColumnSorterMixin):
                                  f'list coordinates {evt.GetPosition()}!')
                     return
 
+                logger.debug(f'🛈 OnListRightClick: showing context menu')
                 menu = ListContextMenu(self, device, self.list, index)
                 self.PopupMenu(menu)
                 menu.Destroy()
@@ -1624,6 +1626,8 @@ class DeviceSelectionDialog(sc.SizedFrame, listmix.ColumnSorterMixin):
                 self.menuOpen.clear()
                 self.updatingDisplay.clear()
                 self.startUpdater()
+        else:
+            logger.debug(f'🛈 OnListRightClick: Index for coordinates {evt.GetPosition()} not found!')
 
         evt.Skip()
 
@@ -1755,6 +1759,8 @@ class DeviceSelectionDialog(sc.SizedFrame, listmix.ColumnSorterMixin):
         """ Shut down threads, timers, and any broker connection this
             window made. Safe to call more than once.
         """
+        logger.debug(f'🛈 Shutting down, {self._shutDown=}')
+
         if self._shutDown:
             return
         self._shutDown = True
@@ -1786,6 +1792,8 @@ class DeviceSelectionDialog(sc.SizedFrame, listmix.ColumnSorterMixin):
             closed first; if the user declines to discard changes in
             one, closing is vetoed (if possible).
         """
+        logger.debug(f'🛈 OnClose: checking for unsaved config changes')
+
         for dlg in list(self.windows.values()):
             if not dlg:
                 continue
@@ -1794,6 +1802,7 @@ class DeviceSelectionDialog(sc.SizedFrame, listmix.ColumnSorterMixin):
                 dlg.Raise()
                 return
 
+        logger.debug(f'🛈 OnClose: attempting to close {len(self.windows)} config windows')
         self._closeConfigWindows()
         self.shutDown()
         self.Destroy()
@@ -1823,6 +1832,8 @@ class DeviceSelectionDialog(sc.SizedFrame, listmix.ColumnSorterMixin):
     def OnSetClocks(self, _evt=None):
         """ Set all clocks. Used as an event handler.
         """
+        logger.debug('🛈 Set clocks button pressed')
+
         devices = [(rec, rec.setTime, (), {'callback': None})
                    for rec in self.recordersByIndex.values()]
         self.startThreads('set the clock', devices)
@@ -1882,6 +1893,8 @@ class DeviceSelectionDialog(sc.SizedFrame, listmix.ColumnSorterMixin):
         device = evt.device
         clear = getattr(evt, 'clear', False)
         force = getattr(evt, 'force', False)
+
+        logger.debug(f'🛈 OnLockDevice: attempting to lock/unlock {device}')
 
         setWaking(device)
         locked, mine = isLocked(device)
@@ -2025,15 +2038,17 @@ class DeviceSelectionDialog(sc.SizedFrame, listmix.ColumnSorterMixin):
         item = evt.GetItem()
         idx = evt.GetIndex()
         if idx < 0:
-            logger.debug(f'{idx=} (bad)')
+            logger.debug(f'OnItemChecked {idx=} (bad)')
             evt.Skip()
             return
         dev = self.recordersByIndex[idx]
         if item.IsChecked():
+            logger.debug(f'🛈 Checked {dev} {idx=}')
             self.checkedRecorders.add(dev)
         else:
             try:
                 self.checkedRecorders.remove(dev)
+                logger.debug(f'🛈 Unchecked {dev} {idx=}')
             except KeyError:
                 pass
         self.updateChecks()
@@ -2044,6 +2059,7 @@ class DeviceSelectionDialog(sc.SizedFrame, listmix.ColumnSorterMixin):
         """ Handle an output directory being chosen.
             Note: called with every keystroke in the `DirBrowseButton`
         """
+        logger.debug(f'🛈 OnSavePathPicked()')
         pass
         # self.saveCheck.SetValue(True)
 
@@ -2054,10 +2070,10 @@ class DeviceSelectionDialog(sc.SizedFrame, listmix.ColumnSorterMixin):
             all enabled rows.
         """
         if self.allEnabledChecked():
-            logger.debug('Check none')
+            logger.debug('Column header checkbox: uncheck all')
             self.checkedRecorders.clear()
         else:
-            logger.debug('Check all')
+            logger.debug('Column header checkbox: check all')
             for idx, dev in self.recordersByIndex.items():
                 if self.list.IsItemEnabled(idx):
                     self.checkedRecorders.add(dev)
@@ -2079,14 +2095,17 @@ class DeviceSelectionDialog(sc.SizedFrame, listmix.ColumnSorterMixin):
         checked = self.remoteCheck.GetValue()
         self.showBrokerSelection(checked)
         if checked:
+            logger.debug(f'🛈 OnRemoteCheckChanged: Checked')
             self.selectBroker()
         else:
+            logger.debug(f'🛈 OnRemoteCheckChanged: Unchecked')
             self.setBroker(None)
 
 
     def OnBrokerSelect(self, _evt):
         """ Handle the broker 'Select...' button press.
         """
+        logger.debug(f'🛈 Broker select button pressed')
         self.selectBroker()
 
 
