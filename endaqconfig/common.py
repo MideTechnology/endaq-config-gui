@@ -209,6 +209,16 @@ def isRecording(device: Recorder) -> bool:
                        DeviceStatusCode.STREAMING))
 
 
+def isWifi(device: Recorder) -> bool:
+    """ Is the device connected via Wi-Fi?
+    """
+    if not device.hasCommandInterface:
+        return False
+
+    # Simplistic test, will likely need revision later.
+    return 'mqtt' in str(device.command).lower()
+
+
 def setWaking(device: Recorder,
               status: DeviceStatusCode = DeviceStatusCode.WAKING):
     """ If a device is in a 'sleeping' state, force its reported status to

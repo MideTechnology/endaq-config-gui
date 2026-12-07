@@ -39,7 +39,7 @@ from endaq.device.mqtt.mqtt_interface import MQTTCommandInterface
 import endaq.device.mqtt.discovery
 
 from endaqconfig import base
-from endaqconfig.common import isCompiled, isGateway
+from endaqconfig.common import isCompiled, isGateway, isWifi
 from endaqconfig.widgets import icons
 from endaqconfig.widgets.shared import showError
 
@@ -182,6 +182,9 @@ class ConfigDialog(SC.SizedDialog):
         self.hints = self.device.config.getConfigUI()
         self.buildUI()
         self.loadConfigData()
+
+        self.pingTimer = wx.Timer(self)
+        self.Bind(wx.EVT_TIMER, self.OnPingTimer, self.pingTimer)
 
         # check_box_sizer = wx.BoxSizer(wx.HORIZONTAL)
         check_box_sizer = SC.SizedPanel(pane, -1)
@@ -623,6 +626,12 @@ class ConfigDialog(SC.SizedDialog):
         self.configData = None
         evt.Skip()
 
+
+    def OnPingTimer(self, _evt):
+        """ Handle the 'ping' timer (keeps 'periodic' devices awake).
+        """
+        logger.debug(f"Pinging {self.device}")
+                
 
 # ===============================================================================
 #
