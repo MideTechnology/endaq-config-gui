@@ -28,6 +28,7 @@ import errno
 import logging
 import os
 import weakref
+from contextlib import suppress
 from typing import Any, Callable, Dict, Optional, Union
 
 import wx
@@ -45,6 +46,7 @@ from endaqconfig import base
 from endaqconfig.common import isCompiled, isGateway, isWifi
 from endaqconfig.widgets import icons
 from endaqconfig.widgets.shared import showError
+from endaqconfig.widgets.threads import DeviceCommandThread
 
 # Widgets. Even though some of these modules aren't used directly, they need
 # to be imported so that their contents can get into the `base.TAB_TYPES` and
@@ -82,6 +84,9 @@ class ConfigDialog(SC.SizedDialog):
         "Does not include Wi-Fi AP configuration.",
         "Does not include calibration or Wi-Fi AP configuration."
     )
+
+
+    PING_INTERVAL = 2000  # 'keep alive' ping interval (ms)
 
 
     # XXX: REMOVE NEXT LINE LATER
@@ -250,6 +255,9 @@ class ConfigDialog(SC.SizedDialog):
         self.SetMinSize((500, 480))
         self.SetSize((620, 700))
         wx.SetCursor(wx.NullCursor)
+
+        if isWifi(self.device):
+            self.pingTimer.Start(self.PING_INTERVAL)
 
 
     def buildUI(self):
@@ -471,6 +479,19 @@ class ConfigDialog(SC.SizedDialog):
     #
     # ===========================================================================
 
+    def Destroy(self):
+        """ Destroys the window safely.
+        """
+        # Just in case: make sure the timer has stopped prior to destruction.
+        # It can cause a total interpreter crash if left running, so it's worth
+        # a little redundancy.
+        with suppress(Exception):
+            if self.pingTimer.IsRunning():
+                logger.debug(f'🛈 pingTimer still running, forcing shutdown! Device {self.device}')
+                self.pingTimer.Stop()
+        super().Destroy()
+
+
     def OnImportButton(self, _evt: Optional[wx.Event]):
         """ Handle the "Import..." button.
         """
@@ -526,7 +547,10 @@ class ConfigDialog(SC.SizedDialog):
         """ Handle dialog OK, saving changes.
         """
         self.updatePrefs()
+
         if self.IsModal():
+            logger.debug(f'🛈 (modal dialog) stopping ping timer for {self.device}')
+            self.pingTimer.Stop()
             evt.Skip()
             return
 
@@ -559,6 +583,10 @@ class ConfigDialog(SC.SizedDialog):
         self._finished = True
 
         result = self.getResult()
+
+        logger.debug(f'🛈 stopping ping timer for {self.device}')
+        self.pingTimer.Stop()
+
         try:
             _releaseRecorder(self.device)
         except Exception as err:
@@ -587,7 +615,6 @@ class ConfigDialog(SC.SizedDialog):
 
             if not self.saveOnOk:
                 self.updateConfigData()
-                # evt.Skip()
                 return
 
             # Check before saving, since saving updates the config data
@@ -632,7 +659,6 @@ class ConfigDialog(SC.SizedDialog):
                     msg += " (error code {})".format(err.errno)
 
             showError(msg, "Configuration Error", parent=parent, err=err)
-            # evt.Skip()
             return
 
         except Exception as err:
@@ -645,18 +671,10 @@ class ConfigDialog(SC.SizedDialog):
                 msg += str(err).capitalize()
 
             showError(msg, "Configuration Error", parent=parent, err=err)
-            # evt.Skip()
             return
 
         finally:
-            # Shut down all persistent MDNSFinder instances
-            # XXX: (this should probably be a function in endaq.device.mqtt.discovery)
-            for finder in endaq.device.mqtt.discovery.MDNS_FINDERS.values():
-                finder.stop()
-
             wx.SetCursor(wx.NullCursor)
-
-        # evt.Skip()
 
 
     def _resetDevice(self, parent: Optional[wx.Window] = None):
@@ -766,8 +784,10 @@ class ConfigDialog(SC.SizedDialog):
     def OnPingTimer(self, _evt):
         """ Handle the 'ping' timer (keeps 'periodic' devices awake).
         """
-        logger.debug(f"Pinging {self.device}")
-                
+        logger.debug(f"🛈 Sending 'keep alive' ping to {self.device}")
+        DeviceCommandThread(None, self.device, self.device.command.ping,
+                            kwargs={'timeout': 2})
+
 
 # ===============================================================================
 #

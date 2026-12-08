@@ -1786,6 +1786,11 @@ class DeviceSelectionDialog(sc.SizedFrame, listmix.ColumnSorterMixin):
             if self.connector != self._initialConnector:
                 self.connector.disconnect()
 
+        # Shut down all persistent MDNSFinder instances
+        # FUTURE: (this should probably be a function in endaq.device.mqtt.discovery)
+        for finder in endaq.device.mqtt.discovery.MDNS_FINDERS.values():
+            finder.stop()
+
 
     def OnClose(self, evt: wx.CloseEvent):
         """ Handle the window being closed. Open configuration dialogs are

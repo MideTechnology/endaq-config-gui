@@ -212,11 +212,15 @@ def isRecording(device: Recorder) -> bool:
 def isWifi(device: Recorder) -> bool:
     """ Is the device connected via Wi-Fi?
     """
-    if not device.hasCommandInterface:
+    if not device.hasWifi:
         return False
 
     # Simplistic test, will likely need revision later.
     return 'mqtt' in str(device.command).lower()
+
+
+def canLock(device: Recorder) -> bool:
+    return device.hasCommandInterface and device.command.canLock
 
 
 def setWaking(device: Recorder,

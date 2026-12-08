@@ -14,7 +14,7 @@ from endaq.device import CommandError, UnsupportedFeature, Recorder, Gateway
 from . import battery_icons
 from . import icons
 from .events import EvtConfig, EvtRecord, EvtStream, EvtLockDevice, EvtBlink, EvtReset, EvtShutdown
-from ..common import deviceString, isOnline, isGateway, isLocked
+from ..common import deviceString, isOnline, isGateway, isLocked, canLock
 
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
@@ -197,7 +197,7 @@ class ListControlButtons(wx.Panel):
 
         self.stopBtn.Enable(False)
         self.streamBtn.Enable(self.device.command.canStream)
-        self.lockBtn.Enable('MQTT' in type(self.device.command).__name__)
+        self.lockBtn.Enable(canLock(self.device))
         self.configBtn.Show(showConfig)
 
         if self.BG_NORMAL is None:
@@ -206,7 +206,7 @@ class ListControlButtons(wx.Panel):
 
 
     def updateLock(self):
-        if 'MQTT' not in type(self.device.command).__name__:
+        if not canLock(self.device):
             self.lockBtn.Enable(False)
             self.lockBtn.UnsetToolTip()
             return
@@ -223,8 +223,6 @@ class ListControlButtons(wx.Panel):
             self.lockBtn.SetBitmapCurrent(icons[3])
             self.lockBtn.SetBitmapPressed(icons[3])
             self.lockBtn.SetBitmapDisabled(icons[3])
-
-            # self.lockBtn.Enable(mine or not locked)
 
         if mine:
             self.lockBtn.SetToolTip('You have control of this device\nClick to release lock')
