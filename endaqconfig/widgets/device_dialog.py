@@ -223,6 +223,7 @@ class DeviceSelectionDialog(sc.SizedFrame, listmix.ColumnSorterMixin):
         # Filter out any non-SizedFrame keyword arguments
         frameKwargs = {k: v for k, v in kwargs.items()
                        if k in ('id', 'title', 'pos', 'style', 'name')}
+        frameKwargs.setdefault('title', 'Device Control')
         sc.SizedFrame.__init__(self, *args, **frameKwargs)
         self._shutDown = False
 

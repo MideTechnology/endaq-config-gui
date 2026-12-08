@@ -170,8 +170,13 @@ class ListControlButtons(wx.Panel):
         """
         self._loadImages()
         (self.configIcons, self.recordIcons, self.stopIcons, self.streamIcons,
-         self.streamingIcons, self.lockIcons, self.lockedIcons, self.blinkIcons,
+         self.specialIcons, self.lockIcons, self.lockedIcons, self.blinkIcons,
          self.rebootIcons, self.shutdownIcons) = self.ICONS
+
+        # Order of normal icons: Idle, mouse over, clicked, disabled
+        # 'special' icons: actively recording (disabled), actively streaming (disabled),
+        #  Locked by another, locked by another (disabled)
+
 
         size = self.configIcons[0].GetSize()
         style = wx.NO_BORDER | wx.BU_EXACTFIT
@@ -219,6 +224,12 @@ class ListControlButtons(wx.Panel):
             self.lockBtn.SetBitmapCurrent(icons[1])
             self.lockBtn.SetBitmapPressed(icons[2])
             self.lockBtn.SetBitmapDisabled(icons[3])
+        elif locked:
+            lockedOther = self.specialIcons[2]
+            lockedOtherDisabled = self.specialIcons[3]
+            self.lockBtn.SetBitmapCurrent(lockedOther)
+            self.lockBtn.SetBitmapPressed(lockedOther)
+            self.lockBtn.SetBitmapDisabled(lockedOtherDisabled)
         else:
             self.lockBtn.SetBitmapCurrent(icons[3])
             self.lockBtn.SetBitmapPressed(icons[3])
@@ -248,9 +259,11 @@ class ListControlButtons(wx.Panel):
             status = None
 
         self.recording = status in (DeviceStatusCode.RECORDING,
-                                    DeviceStatusCode.STREAMING,
                                     DeviceStatusCode.TRIGGERING)
+        self.streaming = status in (DeviceStatusCode.STREAMING,)
         self.uploading = status == DeviceStatusCode.UPLOADING
+
+        recOrStream = self.streaming or self.uploading
 
         enabled = enabled and status not in (DeviceStatusCode.STOP_PENDING,
                                              DeviceStatusCode.START_PENDING,
@@ -266,19 +279,25 @@ class ListControlButtons(wx.Panel):
         self.Enable(enabled)
         self.recBtn.Enable(enabled
                            and self.device.command.canRecord
-                           and not self.recording)
+                           and not recOrStream)
 
         self.streamBtn.Enable(enabled
                               and self.device.command.canStream
-                              and not self.recording)
+                              and not recOrStream)
 
         if self.configBtn.IsShown():
             self.configBtn.Enable(enabled
                                   and self.device.hasConfigInterface
                                   # and self.device.config.available
-                                  and not self.recording)
+                                  and not recOrStream)
 
-        self.stopBtn.Enable(enabled and self.recording)
+        self.stopBtn.Enable(enabled and recOrStream)
+
+        # Set 'active' disabled variant icons
+        self.recBtn.SetBitmapDisabled(self.specialIcons[0] if self.recording
+                                      else self.recordIcons[3])
+        self.streamBtn.SetBitmapDisabled(self.specialIcons[1] if self.streaming
+                                      else self.streamIcons[3])
 
         self.updateLock()
 
