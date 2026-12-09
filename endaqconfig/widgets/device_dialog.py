@@ -189,7 +189,7 @@ class DeviceSelectionDialog(sc.SizedFrame, listmix.ColumnSorterMixin):
         _kwargs = dict(self.prefs)
         _kwargs.update(kwargs)
 
-        self.autoUpdate: Union[int, bool] = _kwargs.get('autoUpdate', 750)
+        self.autoUpdate: Union[int, bool] = _kwargs.get('autoUpdate', 250)
         self.scanInterval: Union[int, bool] = _kwargs.get('scanInterval', 4000)
         self.hideClock: bool = _kwargs.get('hideClock', False)
         self.showWarnings: bool = _kwargs.get('showWarnings', True)
@@ -575,7 +575,20 @@ class DeviceSelectionDialog(sc.SizedFrame, listmix.ColumnSorterMixin):
         self.ICON_CONNECTION_AP = images.GetImageCount()
         images.Add(icons.connection_ap.GetBitmap())
 
+        self._loadWakingIcons(images)
         return images
+
+
+    def _loadWakingIcons(self, images):
+        img = icons.waking.GetImage()
+        size = img.GetHeight()  # icons assumed to be square
+        numIcons = img.GetWidth() // size
+
+        self.ICON_WAKING_FIRST = images.Add(
+                img.GetSubImage(wx.Rect(0, 0, size, size)).ConvertToBitmap())
+        for col in range(1, numIcons):
+            self.ICON_WAKING_LAST = images.Add(
+                    img.GetSubImage(wx.Rect(col * size, 0, size, size)).ConvertToBitmap())
 
 
     def getConnectionIcon(self, dev):
@@ -1495,8 +1508,9 @@ class DeviceSelectionDialog(sc.SizedFrame, listmix.ColumnSorterMixin):
             self.recorders = new
             # logger.debug(f'=== 2: in updateTimer tick handler after {time() - now:.4f} seconds (post timeout filter)')
 
+            # XXX: TEST
             newStatus = self.scanThread.getDeviceStatuses()
-            statusChanged = newStatus != self.recorderStatus or now - self.lastUpdate > 10
+            statusChanged = newStatus != self.recorderStatus or now - self.lastUpdate > 3
             self.recorderStatus = newStatus
             # logger.debug(f'=== 3: in updateTimer tick handler after {time() - now:.4f} seconds (post getDeviceStatus)')
 
@@ -2206,7 +2220,7 @@ def showPostConfigMessage(parent: DeviceSelectionDialog, message: str):
                   style=wx.OK | wx.ICON_INFORMATION)
 
 
-def showDeviceDialog(title: str = "Select Recorder",
+def showDeviceDialog(title: str = "Device Control",
                      parent: Optional[wx.Window] = None,
                      **kwargs) -> DeviceSelectionDialog:
     """ Create and show a (non-modal) device-selection dialog. Returns
@@ -2253,6 +2267,6 @@ def showDeviceDialog(title: str = "Select Recorder",
     """
     # XXX: REMOVE
     # kwargs['prefs'] = {'broker': 'Gateway G0021147', 'remoteChecked': True, 'savePath': 'C:\\Users\\dstokes\\Downloads\\streams'}
-    dlg = DeviceSelectionDialog(parent, -1, title, **kwargs)
+    dlg = DeviceSelectionDialog(parent, -1, title=title, **kwargs)
     dlg.Show()
     return dlg

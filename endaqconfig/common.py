@@ -231,3 +231,22 @@ def setWaking(device: Recorder,
     if isSleeping(device):
         ts, _status, msg = device.command.status
         device.command.status = ts, status, msg
+
+
+#===============================================================================
+# Math functions copied from enDAQ Lab.
+# FUTURE: Move shared code to a common subrepo?
+#===============================================================================
+
+def mapRange(x, in_min, in_max, out_min, out_max, clamp=False):
+    """ Given a value `x` between `in_min` and `in_max`, get the equivalent
+        value relative to `out_min` and `out_max`.
+    """
+    val = ((x - in_min) * (out_max - out_min) /
+            (in_max - in_min) + out_min)
+    if clamp:
+        if val > out_max:
+            return out_max
+        elif val < out_min:
+            return out_min
+    return val

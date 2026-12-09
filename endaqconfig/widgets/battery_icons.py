@@ -8,7 +8,7 @@ from wx.lib.embeddedimage import PyEmbeddedImage
 
 
 def batStat2name(status: dict[str, Any],
-                 theme: str = "dk") -> tuple[Optional[str], str]:
+                 theme: str = "lt") -> tuple[Optional[str], str]:
     """ Turn the output of `getBatteryStatus()` into the name of an icon.
 
         :param status: The dictionary produced by `getBatteryStatus()`, or `None`.
@@ -48,7 +48,7 @@ def batStat2name(status: dict[str, Any],
             f'Battery: {desc or f"{level}%"}{" (charging)" if charging else ""}')
 
 
-battery_0_charging_dk = PyEmbeddedImage(
+battery_0_charging_lt = PyEmbeddedImage(
     b'iVBORw0KGgoAAAANSUhEUgAAABoAAAAQCAYAAAAI0W+oAAAACXBIWXMAAAMYAAADGAG0VarP'
     b'AAAAGXRFWHRTb2Z0d2FyZQB3d3cuaW5rc2NhcGUub3Jnm+48GgAAAWNJREFUOI2l1L1LHFEU'
     b'BfDfuCoiKmhhoVYS7QQbkxRisLWxWCz9SCNWtnZG0NY2hb0QsLAIJH+AmBBES7sUESxEFNZC'
@@ -59,7 +59,7 @@ battery_0_charging_dk = PyEmbeddedImage(
     b'CYOwi58NRS120tWajy/YfhP+Dg+YQw3LJRq9wQ8sNDYmJC5V1FTUhNnP2pDwLcyjHd+bxOTZ'
     b'RglCz+jE2r8k/C86hPF+Ff4C81V2ZBl5yTIAAAAASUVORK5CYII=')
 
-battery_0_dk = PyEmbeddedImage(
+battery_0_lt = PyEmbeddedImage(
     b'iVBORw0KGgoAAAANSUhEUgAAABoAAAAQCAYAAAAI0W+oAAAACXBIWXMAAAMYAAADGAG0VarP'
     b'AAAAGXRFWHRTb2Z0d2FyZQB3d3cuaW5rc2NhcGUub3Jnm+48GgAAAL9JREFUOI3d0qFOA0EU'
     b'heFvt5uAQK2sJnVoEA1Jn2H9JtVNcE01Cc+AwPMECJ6AIvD1UL+SBOhmK3aHIMDNEMJ/M5k7'
@@ -67,7 +67,7 @@ battery_0_dk = PyEmbeddedImage(
     b'ikii33GHLZY4IV2iwDuqPLLoj/yaUco/usCUfppTJjrFmX76HkOi3M3QrczxFsHoGGvU9E/3'
     b'gsbCAdi5jGASuI+o9cfYA5ZlOxuxVETKAAAAAElFTkSuQmCC')
 
-battery_100_charging_dk = PyEmbeddedImage(
+battery_100_charging_lt = PyEmbeddedImage(
     b'iVBORw0KGgoAAAANSUhEUgAAABoAAAAQCAYAAAAI0W+oAAAACXBIWXMAAAMYAAADGAG0VarP'
     b'AAAAGXRFWHRTb2Z0d2FyZQB3d3cuaW5rc2NhcGUub3Jnm+48GgAAAZtJREFUOI2l1D2MjFEU'
     b'BuDnY0yG2ESIbTRqEQoTzW78FH6iUNgoFAoFEQW2Eo1ModhGpVGIdmVJhGhYW9gEQSKh2ohN'
@@ -79,7 +79,7 @@ battery_100_charging_dk = PyEmbeddedImage(
     b'GqdKWR3LmMZOPKohhNWahcJ+kjbFMo4746ym8cr05mzBK7wj7YmNuCj/C4IWZnADU7iMRuVF'
     b'Ke5LO3IgrMOlQZ3/Bw3ZGfkH/ALUxtK7L1L1qQAAAABJRU5ErkJggg==')
 
-battery_100_dk = PyEmbeddedImage(
+battery_100_lt = PyEmbeddedImage(
     b'iVBORw0KGgoAAAANSUhEUgAAABoAAAAQCAYAAAAI0W+oAAAACXBIWXMAAAMYAAADGAG0VarP'
     b'AAAAGXRFWHRTb2Z0d2FyZQB3d3cuaW5rc2NhcGUub3Jnm+48GgAAAMJJREFUOI3d07FKgmEU'
     b'BuDn//1xqCkFFweFArda3ANBuotuwRvwGhq9Bme3aKipwa0CEZQWwcHJwSAV+xsEEVq/D6T3'
@@ -87,7 +87,7 @@ battery_100_dk = PyEmbeddedImage(
     b'r25qqyDHeRYNqkhVpPiB2Ks7JN5EC6ywf6GIE92bu8ROgq940MY3nnCDxwy5XEEzMDRWxRDv'
     b'7G/0ouTBmUZQqGZppBe086TyC06eI23jNNSFAAAAAElFTkSuQmCC')
 
-battery_20_charging_dk = PyEmbeddedImage(
+battery_20_charging_lt = PyEmbeddedImage(
     b'iVBORw0KGgoAAAANSUhEUgAAABoAAAAQCAYAAAAI0W+oAAAACXBIWXMAAAMYAAADGAG0VarP'
     b'AAAAGXRFWHRTb2Z0d2FyZQB3d3cuaW5rc2NhcGUub3Jnm+48GgAAAXBJREFUOI2l1LFLVWEY'
     b'BvDfzUuKoYORU0s22GAq6C0HSQhCcCjw4uA/oTlJiwY5uEhDS3sYIi66WboYFKIEtdcQuCgO'
@@ -98,7 +98,7 @@ battery_20_charging_dk = PyEmbeddedImage(
     b'UMZJRs3bRFvEUV6j/qRgH0PYy1n3GV1YLSISqfPAQar0sbviUJxiJCn8mMOkemB/En/kFryU'
     b'/gsiTtY63mMRr9CQZxws41tOrUZM5hVfBw3iya+Fc6lEZ0b2D3viAAAAAElFTkSuQmCC')
 
-battery_20_dk = PyEmbeddedImage(
+battery_20_lt = PyEmbeddedImage(
     b'iVBORw0KGgoAAAANSUhEUgAAABoAAAAQCAYAAAAI0W+oAAAACXBIWXMAAAMYAAADGAG0VarP'
     b'AAAAGXRFWHRTb2Z0d2FyZQB3d3cuaW5rc2NhcGUub3Jnm+48GgAAAL1JREFUOI3d1DFKA1EU'
     b'heFv4mCTVAq2MphO1CVYiQtwITG9e8gqYh87tY+19tokVao0U4wRxmKi1QTCgwsh5/G6y/k5'
@@ -106,7 +106,7 @@ battery_20_dk = PyEmbeddedImage(
     b'EjTEGX7QzQNBi/WvIbq6f0UmOkFPs0KhiUb41IQpo6t7xRWec9RqB86VraNfHlElQArNHn3Q'
     b'9HeEezEnaIK3AN8d0C/+zyvqoFxR4QAAAABJRU5ErkJggg==')
 
-battery_40_charging_dk = PyEmbeddedImage(
+battery_40_charging_lt = PyEmbeddedImage(
     b'iVBORw0KGgoAAAANSUhEUgAAABoAAAAQCAYAAAAI0W+oAAAACXBIWXMAAAMYAAADGAG0VarP'
     b'AAAAGXRFWHRTb2Z0d2FyZQB3d3cuaW5rc2NhcGUub3Jnm+48GgAAAXtJREFUOI2l1L1rFFEU'
     b'BfDf6KJrEGWTsK0YUgXRREKwEGMjgkUKFwQLwb8g2gWbRTDFNpLCxsLWD8QmdkmQhAgRGyFW'
@@ -118,7 +118,7 @@ battery_40_charging_dk = PyEmbeddedImage(
     b'FUT6B/YzaX6DuC//FwQP8Q5P8RoPUK/oaBEfKnINYK4q+TCoyzbnMNgD4KZ6+duPB9YAAAAA'
     b'SUVORK5CYII=')
 
-battery_40_dk = PyEmbeddedImage(
+battery_40_lt = PyEmbeddedImage(
     b'iVBORw0KGgoAAAANSUhEUgAAABoAAAAQCAYAAAAI0W+oAAAACXBIWXMAAAMYAAADGAG0VarP'
     b'AAAAGXRFWHRTb2Z0d2FyZQB3d3cuaW5rc2NhcGUub3Jnm+48GgAAAMNJREFUOI3d0zFLglEY'
     b'xfHfmy8tuglNQojNubg7RVuLH0Taow/QoJ+iD2Cbuji52x40ijg0qBQGb8Nbzg/CHexc7nbO'
@@ -126,7 +126,7 @@ battery_40_dk = PyEmbeddedImage(
     b'tymL7tHCN6p5wqLV7y0g9egOSkl0gZpyhZISDfGmhNmmHt0UbYxzFAoVnWD03QCPAWdTuUev'
     b'lFgzVU++NEJFe2t8Br81CvpOUD9ihTaDkt9ZZAAAAABJRU5ErkJggg==')
 
-battery_60_charging_dk = PyEmbeddedImage(
+battery_60_charging_lt = PyEmbeddedImage(
     b'iVBORw0KGgoAAAANSUhEUgAAABoAAAAQCAYAAAAI0W+oAAAACXBIWXMAAAMYAAADGAG0VarP'
     b'AAAAGXRFWHRTb2Z0d2FyZQB3d3cuaW5rc2NhcGUub3Jnm+48GgAAAYlJREFUOI2l1D9IVWEY'
     b'BvDftUtKNFUKDg625CAV5A2nhCDJgoYkqMEtCRqqTVrEocGQJhdHCcSIFt3SXAoSUYKaGqJB'
@@ -138,7 +138,7 @@ battery_60_charging_dk = PyEmbeddedImage(
     b'UtRxw4CreoyR6n87gY2MyOaF/UDyMhzDA9lPEExgBTN4jodoKzENLGC1pNYRjJUVHwRtkskP'
     b'hL9V3qHk1y7eAwAAAABJRU5ErkJggg==')
 
-battery_60_dk = PyEmbeddedImage(
+battery_60_lt = PyEmbeddedImage(
     b'iVBORw0KGgoAAAANSUhEUgAAABoAAAAQCAYAAAAI0W+oAAAACXBIWXMAAAMYAAADGAG0VarP'
     b'AAAAGXRFWHRTb2Z0d2FyZQB3d3cuaW5rc2NhcGUub3Jnm+48GgAAAL5JREFUOI3d1DFKA2EQ'
     b'BeBvdbHRKoKtLNoJyRFSBQ+Q2itktc8dcgoPoJ2mN7X2XmBhiRZbJfBbrFptICwMiG+YauC9'
@@ -146,7 +146,7 @@ battery_60_dk = PyEmbeddedImage(
     b'Rwrd4QJbHOeBQtV3J4iO7heRjs5woj2hUEcLvGvNNNHRLTHCU44kOXSl6UVVmeGmY1Jo7+iN'
     b'Nr8BbsW8oAesAnj/AL4Ankg7VJ9XvGoAAAAASUVORK5CYII=')
 
-battery_80_charging_dk = PyEmbeddedImage(
+battery_80_charging_lt = PyEmbeddedImage(
     b'iVBORw0KGgoAAAANSUhEUgAAABoAAAAQCAYAAAAI0W+oAAAACXBIWXMAAAMYAAADGAG0VarP'
     b'AAAAGXRFWHRTb2Z0d2FyZQB3d3cuaW5rc2NhcGUub3Jnm+48GgAAAaFJREFUOI2l1LtrFUEY'
     b'BfDf6iVcYkTiI7ViYRTRQrExGhtRFCziA/wDgmChpgo2eguLNGJhk8JWkCiIgoUvxAc+CgXT'
@@ -158,7 +158,7 @@ battery_80_charging_dk = PyEmbeddedImage(
     b'6WdxQDCMExXu3sdW3K0hCJbq9yWXesSUNBQ/cNSgg/qNEuG3DGGXvw92ktS/lTgj/xcEDTzE'
     b'OCZwFvUK08AtvKjI1Y3RquT/Qd3iN/LP+A1p9JJLxgJfGAAAAABJRU5ErkJggg==')
 
-battery_80_dk = PyEmbeddedImage(
+battery_80_lt = PyEmbeddedImage(
     b'iVBORw0KGgoAAAANSUhEUgAAABoAAAAQCAYAAAAI0W+oAAAACXBIWXMAAAMYAAADGAG0VarP'
     b'AAAAGXRFWHRTb2Z0d2FyZQB3d3cuaW5rc2NhcGUub3Jnm+48GgAAALdJREFUOI3d1DFKA2EQ'
     b'xfHfxsXGVAppRbQLJBcQrMQ+HkTtc4fkEjmAdll7U5s+F1gQNbBVhM9iVzu7b0Dyhmn/j/dg'
@@ -166,7 +166,7 @@ battery_80_dk = PyEmbeddedImage(
     b'4wtHZaBR3W2C6Op+FZlogL72hEITzbDRhmmiq3vGGMsSSXJgqMmCfjfBpfZgK6xp+zvGvZgX'
     b'9IhVAPcf6Bt0VUM1MRvoPQAAAABJRU5ErkJggg==')
 
-battery_unknown_charging_dk = PyEmbeddedImage(
+battery_unknown_charging_lt = PyEmbeddedImage(
     b'iVBORw0KGgoAAAANSUhEUgAAABoAAAAQCAYAAAAI0W+oAAAACXBIWXMAAAMYAAADGAG0VarP'
     b'AAAAGXRFWHRTb2Z0d2FyZQB3d3cuaW5rc2NhcGUub3Jnm+48GgAAAYRJREFUOI2l1DFoFFEQ'
     b'xvHfxSOeGgUV02oipFBJFew0ghamEeJhmVbEQtMFxQRBERsrG23sRLHTwkK0sVAkQUNqq4Bg'
@@ -178,7 +178,7 @@ battery_unknown_charging_dk = PyEmbeddedImage(
     b'r5Xwc1GY1bbTX6+xRn+QDmDe4BVEf17e4RFe4AY6CW9ZL/GxodduLDQ1b0cd2QrZjv4BYCXU'
     b'7Qqoik4AAAAASUVORK5CYII=')
 
-battery_unknown_dk = PyEmbeddedImage(
+battery_unknown_lt = PyEmbeddedImage(
     b'iVBORw0KGgoAAAANSUhEUgAAABoAAAAQCAYAAAAI0W+oAAAACXBIWXMAAAMYAAADGAG0VarP'
     b'AAAAGXRFWHRTb2Z0d2FyZQB3d3cuaW5rc2NhcGUub3Jnm+48GgAAAPhJREFUOI3d1L0uRGEQ'
     b'xvHfHksjGoTSVyt7B6LZQn+iVWrptnEBewsuQLMdJT0NiWhEr9BS7nJGcc4RxH7Z3UQ8T6ab'
@@ -187,7 +187,7 @@ battery_unknown_dk = PyEmbeddedImage(
     b'a0BtoIlHoSXUu/SV0X3MTiVe+0TXzzfCvjD7CfTDMYwOKv1cPJFN3867ipBJzLkfIr5e2ipq'
     b'uQDdKfKbx6HJfEGnuJrA3D+gd4QDpFIjXsUDAAAAAElFTkSuQmCC')
 
-battery_none_dk = PyEmbeddedImage(
+battery_none_lt = PyEmbeddedImage(
     b'iVBORw0KGgoAAAANSUhEUgAAABoAAAAQCAYAAAAI0W+oAAAACXBIWXMAAAMMAAADDAECvD0X'
     b'AAAAGXRFWHRTb2Z0d2FyZQB3d3cuaW5rc2NhcGUub3Jnm+48GgAAAKlJREFUOI3d1DFKQ1EQ'
     b'BdBzYzBgCivRys7Cys4NiGu2chHauAMhiEjKFPFamNgK8l8Kp5pimMPMe0zaOkTMDqIgOMbV'
@@ -195,7 +195,7 @@ battery_none_dk = PyEmbeddedImage(
     b'8HsPmyjJYtc/QyHc4HKXb0dCsMJz2/UemiW5mxhZYtV2zffq3vBi0AnaJ/l31/sLvKQuFELu'
     b'l8YAAAAASUVORK5CYII=')
 
-battery_external_dk = PyEmbeddedImage(
+battery_external_lt = PyEmbeddedImage(
     b'iVBORw0KGgoAAAANSUhEUgAAABoAAAAQCAYAAAAI0W+oAAAACXBIWXMAAAMMAAADDAECvD0X'
     b'AAAAGXRFWHRTb2Z0d2FyZQB3d3cuaW5rc2NhcGUub3Jnm+48GgAAAONJREFUOI3tlL1qQkEU'
     b'hL+JAQWxtQuCVSofQX0Mm7SSvISdzxCIhZDW0tpGFOxFsJCUYp8+kyIie+X+eC94qxwYWJg9'
