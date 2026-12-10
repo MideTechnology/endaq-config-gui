@@ -356,6 +356,10 @@ class DeviceCommandThread(threading.Thread):
         super().__init__(daemon=True)
         self.name = self.name.replace('Thread',
                                       f'{type(self).__name__}_{device.serial} ({command.__name__})')
+
+        if hasattr(self.parent, 'threads'):
+            self.parent.threads[self.device] = self
+
         self.start()
 
 
@@ -507,6 +511,8 @@ class BrokerConnectThread(threading.Thread):
         """ Find the mDNS info for a broker name.
         """
         finder: MDNSFinder = getattr(self.root, 'finder', None)
+
+        # noinspection non-overlapping-comparison
         if finder is not None:
             fullname = fullServiceName(name)
             deadline = time() + self.findTimeout

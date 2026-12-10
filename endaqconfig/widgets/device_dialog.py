@@ -1188,7 +1188,6 @@ class DeviceSelectionDialog(sc.SizedFrame, listmix.ColumnSorterMixin):
                                              successCallback=threadSuccess,
                                              failureCallback=threadFailure)
                 threads.append(thread)
-                self.threads[dev] = thread
                 self.refreshRow(dev)
 
             if group and len(threads) > 1:

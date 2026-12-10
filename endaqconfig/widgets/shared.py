@@ -12,7 +12,7 @@ import re
 import socket
 import ipaddress
 from time import time
-from typing import Any, Callable, Optional, Tuple
+from typing import Any, Callable, Optional, Tuple, TYPE_CHECKING
 
 import wx
 import wx.adv
@@ -25,6 +25,9 @@ from endaqconfig.validators import FieldValidationError
 from endaqconfig.widgets.threads import DeviceCommandThread
 from endaqconfig.widgets.controls import getStatusDisplay
 from endaqconfig.widgets.icons import pw_show, pw_hide
+
+if TYPE_CHECKING:
+    from endaqconfig.widgets.device_dialog import DeviceSelectionDialog
 
 logger = logging.getLogger(__name__)
 
@@ -297,7 +300,7 @@ class DeviceToolTip(wx.Frame):
 
 
     def __init__(self,
-                 view: wx.Window,
+                 view: "DeviceSelectionDialog",
                  text: Optional[str] = None,
                  interval: int = 1000):
         """ Tooltip display for device info.
@@ -370,6 +373,11 @@ class DeviceToolTip(wx.Frame):
                         text += 'You have exlusive control of this device.\n'
                     elif any(lockId):
                         text += 'This device is currently in use by another user/process.\n'
+            try:
+                if isSleeping(self.device) and self.device in self.view.threads and self.view.threads[self.device].is_alive():
+                    text += f"Pending activity: {str(self.view.threads[self.device].what).capitalize()}\n"
+            except (AttributeError, KeyError):
+                pass
 
         else:
             logger.debug(f'DeviceToolTip.device is {self.device!r} (should not happen)')
@@ -470,6 +478,7 @@ def parseIP(val: str,
                 raise ValueError
 
         if not ipv6:
+            # noinspection unresolved-references
             ip, port = (ipMatch or hostMatch).groups()
             scope_id = None
         else:
@@ -745,6 +754,7 @@ def showError(message: str,
     if isinstance(err, Exception):
         extra = f'{type(err).__name__}: {err}'
     elif err:
+        # noinspection unreachable-code
         extra = str(err)
 
     q = ExtraMessageBox(message, caption, style=style, parent=parent,
