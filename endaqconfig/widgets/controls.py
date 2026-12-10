@@ -14,7 +14,7 @@ from endaq.device import CommandError, UnsupportedFeature, Recorder, Gateway
 from . import battery_icons
 from . import icons
 from .events import EvtConfig, EvtRecord, EvtStream, EvtLockDevice, EvtBlink, EvtReset, EvtShutdown
-from ..common import deviceString, isOnline, isGateway, isLocked, canLock
+from ..common import deviceString, isOnline, isGateway, isLocked, canLock, isSleeping, mapRange
 
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
@@ -117,7 +117,6 @@ class ListControlButtons(wx.Panel):
         :param index: The index of the row in the list.
         :param column: The list control column index.
         :param showConfig: If `True`, show the configuration button.
-            Not yet supported!
         """
         super().__init__(parent, -1)
         self.root = root
@@ -144,14 +143,11 @@ class ListControlButtons(wx.Panel):
     # noinspection unreachable-code
     @classmethod
     def _loadImages(cls):
+        """ Load the images used on the buttons (also used by the context
+            menu). Images are cached as a class attribute.
         """
-        TEST. Reads icons from a PNG for easy iteration. Replace with hard-coded converted images later.
-        """
+        # noinspection non-overlapping-comparison
         if cls.ICONS is None:
-
-            # filename = os.path.join(os.path.dirname(__file__), 'control_buttons.png')
-            # img = wx.Image(filename, wx.BITMAP_TYPE_PNG)
-
             img = icons.control_buttons.GetImage()
 
             numIcons = 10
@@ -176,7 +172,6 @@ class ListControlButtons(wx.Panel):
         # Order of normal icons: Idle, mouse over, clicked, disabled
         # 'special' icons: actively recording (disabled), actively streaming (disabled),
         #  Locked by another, locked by another (disabled)
-
 
         size = self.configIcons[0].GetSize()
         style = wx.NO_BORDER | wx.BU_EXACTFIT
@@ -211,6 +206,8 @@ class ListControlButtons(wx.Panel):
 
 
     def updateLock(self):
+        """ Update the lock button icon and tooltip based on current LockID.
+        """
         if not canLock(self.device):
             self.lockBtn.Enable(False)
             self.lockBtn.UnsetToolTip()
@@ -258,12 +255,15 @@ class ListControlButtons(wx.Panel):
         except (AttributeError, CommandError, UnsupportedFeature):
             status = None
 
-        self.recording = status in (DeviceStatusCode.RECORDING,
-                                    DeviceStatusCode.TRIGGERING)
+        self.recording = status in (DeviceStatusCode.START_PENDING,
+                                    DeviceStatusCode.RECORDING,
+                                    DeviceStatusCode.RECORDING_PERIODIC,
+                                    DeviceStatusCode.TRIGGERING,
+                                    DeviceStatusCode.TRIGGERING_PERIODIC)
         self.streaming = status in (DeviceStatusCode.STREAMING,)
         self.uploading = status == DeviceStatusCode.UPLOADING
 
-        recOrStream = self.streaming or self.uploading
+        recOrStream = self.streaming or self.recording
 
         enabled = enabled and status not in (DeviceStatusCode.STOP_PENDING,
                                              DeviceStatusCode.START_PENDING,
@@ -543,6 +543,7 @@ def populateBatteryColumn(dev: Recorder,
         :param root: The parent window/dialog.
         :return: A string for use in column sorting.
     """
+    # noinspection non-overlapping-comparison
     if column is None or not isOnline(dev):
         return ''
 
@@ -573,6 +574,7 @@ def populateStatusColumn(dev: Recorder,
         :return: A string for use in column sorting.
     """
     # noinspection unreachable-code
+    # noinspection non-overlapping-comparison
     if column is None:
         return ''
 
@@ -616,10 +618,20 @@ def populateStatusColumn(dev: Recorder,
     if not color:
         color = root.list.GetTextColour()
 
-    root.list.SetStringItem(index, column, text)
+    if isSleeping(dev):
+        t = time() - dev.command.status[0]
+        idx = int(mapRange(t, 0, 130, root.ICON_WAKING_FIRST, root.ICON_WAKING_LAST, clamp=True))
+        root.list.SetStringItem(index, column, text, idx)
+        item = root.list.GetItem(index, column)
+        logger.debug(f'{dev.serial} sleep progress: {t:.2f}s index {idx} (from {(root.ICON_WAKING_FIRST, root.ICON_WAKING_LAST)})')
+    else:
+        # root.list.SetStringItem(index, column, text)
+        item = root.list.GetItem(index, column)
+        item.SetText(text)
+        item.SetImage([])
+        root.list.SetItem(item)
 
     font = root.list.GetFont()
-    item = root.list.GetItem(index, column)
     item.SetMask(ULC.ULC_MASK_FONTCOLOUR | ULC.ULC_MASK_FONT)
     item.SetTextColour(color)
     item.SetFont(font)
