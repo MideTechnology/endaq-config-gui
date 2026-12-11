@@ -623,7 +623,7 @@ def populateStatusColumn(dev: Recorder,
         idx = int(mapRange(t, 0, 130, root.ICON_WAKING_FIRST, root.ICON_WAKING_LAST, clamp=True))
         root.list.SetStringItem(index, column, text, idx)
         item = root.list.GetItem(index, column)
-        logger.debug(f'{dev.serial} sleep progress: {t:.2f}s index {idx} (from {(root.ICON_WAKING_FIRST, root.ICON_WAKING_LAST)})')
+        # logger.debug(f'{dev.serial} sleep progress: {t:.2f}s index {idx} (from {(root.ICON_WAKING_FIRST, root.ICON_WAKING_LAST)})')
     else:
         # root.list.SetStringItem(index, column, text)
         item = root.list.GetItem(index, column)

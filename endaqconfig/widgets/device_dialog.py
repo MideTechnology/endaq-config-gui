@@ -185,7 +185,7 @@ class DeviceSelectionDialog(sc.SizedFrame, listmix.ColumnSorterMixin):
         RECORDERS.clear()
 
         self.prefs = kwargs.pop('prefs', {})  # Note: only modify this in place
-        logger.debug(f'{self.prefs=}{dict(self.prefs)}')
+        # logger.debug(f'{self.prefs=}{dict(self.prefs)}')
         _kwargs = dict(self.prefs)
         _kwargs.update(kwargs)
 
@@ -1356,7 +1356,7 @@ class DeviceSelectionDialog(sc.SizedFrame, listmix.ColumnSorterMixin):
         try:
             self.SetCursor(wx.Cursor(wx.CURSOR_ARROWWAIT))
             self.pauseUpdater()
-            with BrokerDialog(self, finder=self.finder) as dlg:
+            with BrokerDialog(self, finder=self.finder, defaultBroker=self.defaultBroker) as dlg:
                 dlg.ShowModal()
         finally:
             self.startUpdater()
@@ -1368,10 +1368,10 @@ class DeviceSelectionDialog(sc.SizedFrame, listmix.ColumnSorterMixin):
             `MQTTConnector` is communicated back via an `EVT_BROKER_SELECTED`
             event.
         """
+        self.brokerNameField.SetValue(self.defaultBroker)
         if self.remoteChecked and self.defaultBroker:
             self.remoteCheck.SetValue(True)
             self.remoteCheck.Enable(False)
-            self.brokerNameField.SetValue(self.defaultBroker)
             _thread = BrokerConnectThread(self, self, self.defaultBroker)
 
 
@@ -1520,7 +1520,7 @@ class DeviceSelectionDialog(sc.SizedFrame, listmix.ColumnSorterMixin):
 
             elif drivesChanged or statusChanged:
                 # update list
-                logger.debug(f'scan {self.updateCount}: updating list')
+                # logger.debug(f'scan {self.updateCount}: updating list')
                 self.lastUpdate = now
                 self.updateList(skip=False)
 
@@ -2265,7 +2265,7 @@ def showDeviceDialog(title: str = "Device Control",
         :return: The `DeviceSelectionDialog`.
     """
     # XXX: REMOVE
-    # kwargs['prefs'] = {'broker': 'Gateway G0021147', 'remoteChecked': True, 'savePath': 'C:\\Users\\dstokes\\Downloads\\streams'}
+    # kwargs['prefs'] = {'broker': 'Gateway G0020359', 'remoteChecked': False, 'savePath': 'C:\\Users\\dstokes\\Downloads\\streams'}
     dlg = DeviceSelectionDialog(parent, -1, title=title, **kwargs)
     dlg.Show()
     return dlg
