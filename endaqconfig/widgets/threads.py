@@ -14,10 +14,11 @@ from typing import Any, Callable, Dict, List, Optional, Tuple, Union, TYPE_CHECK
 from endaq.device import (Recorder, getDevices, DeviceError, CommandError,
                           CommunicationError, DeviceTimeout, UnsupportedFeature)
 from endaq.device.command_interfaces import SerialCommandInterface
+from endaq.device.config import RemoteConfigInterface
 from endaq.device.https_interface import HTTPSCommandInterface
 import endaq.device.https_interface as https
 from endaq.device.mqtt.discovery import MDNSInfo, MDNSFinder, fullServiceName
-from endaq.device.mqtt.mqtt_interface import MQTTConnector
+from endaq.device.mqtt.mqtt_interface import MQTTConnector, MQTTCommandInterface
 from endaq.device.response_codes import (DeviceStatusCode, CommandResponseCode,
                                          WiFiConnectionStatus)
 
@@ -178,6 +179,12 @@ class DeviceScanThread(threading.Thread):
 
         # logger.debug('Collecting USB devices...')
         localdevs = getDevices()
+        for d in localdevs:
+            if isinstance(d.config, RemoteConfigInterface):
+                d.config = None
+            if isinstance(d.command, MQTTCommandInterface):
+                d.command.close()
+                d.command = None
         devices.update(localdevs)
 
         if self.parent.https:
