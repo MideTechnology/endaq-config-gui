@@ -180,11 +180,15 @@ class DeviceScanThread(threading.Thread):
         # logger.debug('Collecting USB devices...')
         localdevs = getDevices()
         for d in localdevs:
-            if isinstance(d.config, RemoteConfigInterface):
-                d.config = None
             if isinstance(d.command, MQTTCommandInterface):
-                d.command.close()
-                d.command = None
+                d.command.getStatus()
+                with d.command._synchronized_lock, d._synchronized_lock:
+                    if isinstance(d.config, RemoteConfigInterface):
+                        d.config.device = None
+                        d.config = None
+                    d.command.close()
+                    d.command.device = None
+                    d.command = None
         devices.update(localdevs)
 
         if self.parent.https:
