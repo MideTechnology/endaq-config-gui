@@ -541,11 +541,13 @@ def isIPV6(val: str) -> bool:
 #===============================================================================
 
 def prettyTimeDiff(t1: float, t2: Optional[float] = None, abstime=True) -> str:
-    """ Return a pretty time difference between two timestamps.
+    """
+    Return a pretty time difference between two timestamps.
 
-        :param t1: First timestamp.
-        :param t2: Second timestamp. Defaults to the current time.
-        :param abstime: If `True` (default), show the absolute value time.return a string that represents the time difference.
+    :param t1: First timestamp.
+    :param t2: Second timestamp. Defaults to the current time.
+    :param abstime: If `True` (default), show the absolute value time.
+    :return: a string that represents the time difference.
     """
     if t2 is None:
         t2 = time()
@@ -561,6 +563,8 @@ def prettyTimeDiff(t1: float, t2: Optional[float] = None, abstime=True) -> str:
 #===============================================================================
 
 def validateIP(value: str):
+    """ Check the validity of an IP Address string.
+    """
     try:
         _ = parseIP(value, check=True)
         return True

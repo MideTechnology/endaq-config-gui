@@ -1716,7 +1716,7 @@ class DeviceSelectionDialog(sc.SizedFrame, listmix.ColumnSorterMixin):
             thread.failureCallback(thread.device)
 
         if thread.dialog:
-            wx.MessageBox(f'An error occurred while {thread.what} on {msg}.',
+            wx.MessageBox(f'An error occurred while attempting to {thread.what} on {msg}.',
                           "Device Error", parent=self,
                           style=wx.OK | wx.ICON_ERROR)
 
