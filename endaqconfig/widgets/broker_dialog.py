@@ -263,28 +263,30 @@ class BrokerDialog(sc.SizedDialog):
         """
         self.setMessage('')
         info = None
+        addr = None
         if self.brokerRB.GetValue():
             info = self.brokers.get(self.getSelectedName())
-            addr = '{host[0]}:{port}'.format(**info)
+            # addr = '{host[0]}:{port}'.format(**info)
         else:
             addr = self.ipField.GetValue()
 
-        try:
-            # Test format and validity of the address (partially redundant
-            # for advertised brokers, but relatively cheap to do)
-            host, port = parseIP(addr, check=True)
-            if self.ipRB.GetValue():
-                # Create broker info like `findBrokers()`
-                info = {'name': f'{addr}',
-                        'serviceType': '_endaq._tcp.local.',
-                        'host': [host],
-                        'port': port,
-                        'properties': {}}
-            logger.debug(f'👍 Address valid: {host}:{port}')
+        if addr:
+            try:
+                # Test format and validity of the address (partially redundant
+                # for advertised brokers, but relatively cheap to do)
+                host, port = parseIP(addr, check=True)
+                if self.ipRB.GetValue():
+                    # Create broker info like `findBrokers()`
+                    info = {'name': f'{addr}',
+                            'serviceType': '_endaq._tcp.local.',
+                            'host': [host],
+                            'port': port,
+                            'properties': {}}
+                logger.debug(f'👍 Address valid: {host}:{port}')
 
-        except ValueError as err:
-            self.setMessage(str(err), error=True)
-            return
+            except ValueError as err:
+                self.setMessage(str(err), error=True)
+                return
 
         self.startConnectThread(info)
 
