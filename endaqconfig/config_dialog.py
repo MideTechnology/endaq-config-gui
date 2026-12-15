@@ -587,6 +587,12 @@ class ConfigDialog(SC.SizedDialog):
         logger.debug(f'🛈 stopping ping timer for {self.device}')
         self.pingTimer.Stop()
 
+        # Try to ensure tab threads (e.g., Wi-Fi) have stopped. Redundant in
+        # most cases, but needed in some error conditions.
+        for t in self.tabs:
+            if hasattr(t, 'shutdown'):
+                t.shutdown()
+
         try:
             _releaseRecorder(self.device)
         except Exception as err:
@@ -602,6 +608,7 @@ class ConfigDialog(SC.SizedDialog):
     def shutdown(self, parent: Optional[wx.Window] = None) -> bool:
         """ Handle post-OK dialog shutdown.
         """
+        logger.debug('Shutting down config dialog')
         parent = parent or self
 
         # Try to ensure Wi-Fi threads have stopped. Redundant in most cases, but

@@ -926,7 +926,8 @@ class WiFiSelectionTab(Tab):
         try:
             logger.debug('Shutting down Wi-Fi scan and status threads')
             self.spinner.Stop()
-            self.stopUpdateThreads(wait=True)
+            self.delay.Stop()
+            self.stopUpdateThreads(wait=False)
         except AttributeError:
             # Can sometimes occur in race conditions during shutdown.
             pass
@@ -935,7 +936,6 @@ class WiFiSelectionTab(Tab):
     # ===========================================================================
     #
     # ===========================================================================
-
 
     # noinspection unused-parameter
     def OnRescan(self, evt):
