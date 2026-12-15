@@ -47,6 +47,45 @@ logger = logging.getLogger(__name__)
 #
 # ===========================================================================
 
+def postEvent(target: wx.Window, event: wx.Event):
+    """ Post an event to a target, somewhat safer than standard `wx.PostEvent()`
+    """
+    try:
+        if target and not target.IsBeingDeleted():
+            wx.PostEvent(target, event)
+        else:
+            logger.debug('postEvent: Target gone, not posting.')
+    except RuntimeError:
+        logger.debug(f'Ignoring failure posting {type(event).__name__} to {target}: {event}')
+
+
+def postCallbackEvent(eventType: type[wx.Event],
+                      target: Union["DeviceSelectionDialog", "BrokerDialog"],
+                      *args):
+    """ Post an event in response to an MQTT connect or disconnect callback.
+        Meant to be set as `MQTTConnector.onConnect` or `MQTTConnector.onDisconnect`
+        after using `partial` to set the `eventType` and `target`. Other
+        arguments (the MQTT client callback arguments) are sent in the
+        posted event.
+
+        :param eventType: The MQTT event class to post (e.g.,
+            `events.EvtMQTTConnected` or `events.EvtMQTTDisconnected`)
+        :param target: The dialog to which to post the event.
+    """
+    if not target:
+        # Can happen in testing, shouldn't happen elsewhere
+        logger.debug('postCallbackEvent: No target specified!')
+        return
+    try:
+        # noinspection PyArgumentList
+        postEvent(target, eventType(args=args))
+    except RuntimeError as evt:
+        # Possibly called while changing windows or cleaning up,
+        # which is (probably) okay.
+        logger.debug(f'Ignoring failure posting {eventType.__name__} to {target}: {evt}')
+        pass
+
+
 class DeviceScanThread(threading.Thread):
     """
     Thread that collects devices, connected via USB (MSD and serial) and
@@ -386,8 +425,7 @@ class DeviceCommandThread(threading.Thread):
             logger.error(f'{self.name}: {self.device} '
                          f'{self.command.__name__} failed: {err!r}')
 
-        if self.parent:
-            wx.PostEvent(self.parent, EvtThreadComplete(thread=self))
+        postEvent(self.parent, EvtThreadComplete(thread=self))
 
 
 # ===========================================================================
@@ -535,7 +573,7 @@ class BrokerConnectThread(threading.Thread):
 
 
     def run(self):
-        self.postEvent(EvtMQTTConnecting(info=self.info))
+        postEvent(self.parent, EvtMQTTConnecting(info=self.info))
         if not isinstance(self.info, MDNSInfo):
             t0 = time()
             self.info = self.getBrokerInfo(self.info)
@@ -572,7 +610,7 @@ class BrokerConnectThread(threading.Thread):
         # Connected to the broker; check the `MQTTDeviceManager`
         try:
             con.command.ping()
-            self.postEvent(EvtBrokerSelected(connector=con, info=self.info))
+            postEvent(self.parent, EvtBrokerSelected(connector=con, info=self.info))
 
         except (CommunicationError, TimeoutError) as err:
             self.postError("Could not contact enDAQ Device Manager", err)
@@ -587,49 +625,10 @@ class BrokerConnectThread(threading.Thread):
             self.postError(str(err), err)
 
 
-    def postEvent(self, evt: wx.Event):
-        """ Post an event to the parent, if it still exists (the parent
-            dialog may be closed while the thread runs).
-        """
-        try:
-            wx.PostEvent(self.parent, evt)
-        except RuntimeError as e:
-            # Possibly called while changing windows or cleaning up,
-            # which is (probably) okay.
-            logger.debug(f'Ignoring failure posting to {self.parent}: {e}')
-
-
     def postError(self, message: str, err: Exception):
         """ Post an `EVT_MQTT_ERROR` event.
         """
-        self.postEvent(EvtMQTTError(message=message, exception=err))
-
-
-def postCallbackEvent(eventType: type[wx.Event],
-                      target: Union["DeviceSelectionDialog", "BrokerDialog"],
-                      *args):
-    """ Post an event in response to an MQTT connect or disconnect callback.
-        Meant to be set as `MQTTConnector.onConnect` or `MQTTConnector.onDisconnect`
-        after using `partial` to set the `eventType` and `target`. Other
-        arguments (the MQTT client callback arguments) are sent in the
-        posted event.
-
-        :param eventType: The MQTT event class to post (e.g.,
-            `events.EvtMQTTConnected` or `events.EvtMQTTDisconnected`)
-        :param target: The dialog to which to post the event.
-    """
-    if not target:
-        # Can happen in testing, shouldn't happen elsewhere
-        logger.debug('postCallbackEvent: No target specified!')
-        return
-    try:
-        # noinspection PyArgumentList
-        wx.PostEvent(target, eventType(args=args))
-    except RuntimeError as evt:
-        # Possibly called while changing windows or cleaning up,
-        # which is (probably) okay.
-        logger.debug(f'Ignoring failure posting {eventType.__name__} to {target}: {evt}')
-        pass
+        postEvent(self.parent, EvtMQTTError(message=message, exception=err))
 
 
 # ===============================================================================
@@ -712,17 +711,14 @@ class StatusCheckThread(threading.Thread):
             try:
                 if result:
                     evt = EvtConfigWiFiConnectionCheck(result=result)
-                    if bool(self.parent):
-                        wx.PostEvent(self.parent, evt)
+                    postEvent(self.parent, evt)
                 sleep(self.interval)
 
             except IOError as E:
                 logger.warning(E)
                 # XXX: What is this?
                 evt = EvtClosingTemp()  # wx.CloseEvent(id=-1)
-                if bool(self.parent):
-                    wx.PostEvent(self.parent, evt)
-
+                postEvent(self.parent, evt)
                 break
 
         logger.debug(f'Exiting main loop of {self.name}')
@@ -783,12 +779,7 @@ class WiFiScanThread(threading.Thread):
             logger.error(f'Error in Wi-Fi scan: {err!r}', stack_info=True)
 
         evt = EvtConfigWiFiScan(data=data, error=E)
-
-        try:
-            wx.PostEvent(self.parent, evt)
-        except RuntimeError:
-            # Dialog probably closed during scan, which is okay.
-            pass
+        postEvent(self.parent, evt)
 
 
 # ===============================================================================
@@ -851,8 +842,7 @@ class ThreadWatcher(threading.Thread):
 
             sleep(0.25)
 
-        if self.parent:
-            wx.PostEvent(self.parent, EvtThreadsComplete(watcher=self))
+        postEvent(self.parent, EvtThreadsComplete(watcher=self))
 
 
 def makeThreadErrorMessage(t: DeviceCommandThread) -> str:

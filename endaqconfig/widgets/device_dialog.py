@@ -256,6 +256,7 @@ class DeviceSelectionDialog(sc.SizedFrame, listmix.ColumnSorterMixin):
 
         self.threads: Dict[Recorder, DeviceCommandThread] = WeakKeyDictionary()
         self.windows: Dict[Recorder, ConfigDialog] = WeakKeyDictionary()  # Open config windows
+        self.specialStates: Dict[Recorder, str] = WeakKeyDictionary()  # Special display state text
 
         if self.https or self.remote:
             self.finder = MDNSFinder(keepalive=1200)
