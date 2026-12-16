@@ -193,7 +193,8 @@ class DeviceScanThread(threading.Thread):
     def stopped(self):
         """ Has the thread either stopped or in the process of stopping?
         """
-        return not self.is_alive() or self.stop.is_set() or self.parent.isDead()
+        return (not self.is_alive() or self.stop.is_set()
+                or not self.parent or self.parent.isDead())
 
 
     def isBusy(self, dev: Recorder) -> bool:
@@ -762,6 +763,10 @@ class WiFiScanThread(threading.Thread):
         self.cancel.clear()
 
 
+    def _cancel(self):
+        return self.cancel.is_set() or not self.parent or self.parent.IsBeingDeleted()
+
+
     def run(self):
         """ The scanning thread's main loop.
         """
@@ -773,7 +778,10 @@ class WiFiScanThread(threading.Thread):
         try:
             data = self.parent.device.command.scanWifi(timeout=self.timeout,
                                                        interval=self.interval,
-                                                       callback=self.cancel.is_set)
+                                                       callback=self._cancel)
+        except TimeoutError:
+            logger.debug("Timed out executing scanWifi")
+            return
         except Exception as err:
             E = err
             logger.error(f'Error in Wi-Fi scan: {err!r}', stack_info=True)
