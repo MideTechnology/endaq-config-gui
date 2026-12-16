@@ -330,7 +330,7 @@ class DeviceScanThread(threading.Thread):
             except Exception:
                 logger.exception('Error in DeviceScanThread loop, continuing')
 
-            sleep(1)
+            sleep(.5)
         logger.debug(f'Exiting main loop of {self.name}')
 
 

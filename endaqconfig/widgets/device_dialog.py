@@ -1508,7 +1508,11 @@ class DeviceSelectionDialog(sc.SizedFrame, listmix.ColumnSorterMixin):
             self.recorders = new
             # logger.debug(f'=== 2: in updateTimer tick handler after {time() - now:.4f} seconds (post timeout filter)')
 
-            # XXX: TEST
+            scanInterval = self.scanInterval / 1000
+            if not self.HasFocus():
+                scanInterval *= 2
+            if self.scanThread:
+                self.scanThread.interval = scanInterval
             newStatus = self.scanThread.getDeviceStatuses()
             statusChanged = newStatus != self.recorderStatus or now - self.lastUpdate > 3
             self.recorderStatus = newStatus
