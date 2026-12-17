@@ -125,7 +125,7 @@ class DeviceSelectionDialog(sc.SizedFrame, listmix.ColumnSorterMixin):
     RECORD_UNSUPPORTED = "Device does not support recording via software"
     RECORD_ENABLED = "Initiate recording on all capable devices"
 
-    SERIAL_TIMEOUT = 10
+    SERIAL_TIMEOUT = 5
     MQTT_TIMEOUT = 125
 
 
@@ -248,6 +248,7 @@ class DeviceSelectionDialog(sc.SizedFrame, listmix.ColumnSorterMixin):
         self.menuOpen = threading.Event()  # Set while context menu open, preventing list updates.
 
         self.recorders: List[Recorder] = []  # The currently-displayed recorders.
+        self.foundRecorders: List[Recorder] = []  # The last set of discovered recorders
         self.recorderStatus: Dict[Recorder, Tuple] = {}  # Recorder status, battery state, and path, keyed by `Recorder`
         self.recorderTimeouts: Dict[Recorder, float] = {}  # Time to remove a recorder from `recorderStatus` if not in `getDevices()`
         self.recordersByIndex: Dict[int, Recorder] = {}  # `Recorder` instances keyed by list index.
@@ -915,9 +916,9 @@ class DeviceSelectionDialog(sc.SizedFrame, listmix.ColumnSorterMixin):
             return
 
         # logger.debug('entered updateList')
-        for dev in self.recorders:
+        for dev in self.recorderTimeouts:
             try:
-                self.updateRow(dev)
+                self.updateRow(dev, enabled=(dev in self.foundRecorders))
             except IndexError:
                 # Possible error in row population, or race condition
                 logger.debug(f'IndexError updating row for device {dev.serial}')
@@ -1468,7 +1469,8 @@ class DeviceSelectionDialog(sc.SizedFrame, listmix.ColumnSorterMixin):
 
     def _updateTimeouts(self):
         now = time()
-        for dev in self.scanThread.getDevices():
+        self.foundRecorders = self.scanThread.getDevices()
+        for dev in self.foundRecorders:
             self.recorderTimeouts[dev] = (
                 now + self.MQTT_TIMEOUT if isinstance(dev._command, MQTTCommandInterface)
                 else now + self.SERIAL_TIMEOUT

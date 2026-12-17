@@ -247,7 +247,6 @@ class ListControlButtons(wx.Panel):
                 enabled according to device state. If `False`, buttons
                 will all be forced to be disabled.
         """
-
         try:
             status = self.device.command.status[1]
             if status and status >= 200:
@@ -587,9 +586,9 @@ def populateStatusColumn(dev: Recorder,
         code, msg = DeviceStatusCode.IDLE, ''
 
     if (dev.hasCommandInterface
-            and not dev.command.available
+            and not isinstance(dev, Gateway)
             and 'MQTT' not in str(dev.command)
-            and not isinstance(dev, Gateway)):
+            and not dev.command.available):
         # Non-MQTT devices only report state when queried, and do not
         # report as many states. Base status on the last command sent.
         t, cmd = dev.command.lastCommand
